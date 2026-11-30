@@ -16,7 +16,8 @@ def main():
     parser.add_argument(
         "--confirm-synthetic-standalone-project", action="store_true", required=True
     )
-    parser.parse_args()
+    parser.add_argument("--b2-isolated", action="store_true")
+    args = parser.parse_args()
     stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S") + secrets.token_hex(2)
     directory = ROOT / ".local/stage131" / ("drill-" + stamp)
     directory.mkdir(parents=True, exist_ok=False)
@@ -29,6 +30,7 @@ def main():
         "DRILL_JOURNAL_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "DRILL_HOLD_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "DRILL_PROOF_DIRECTORY": proof.as_posix(),
+        "DRILL_B2_ADAPTER": "1" if args.b2_isolated else "0",
     }
     envfile = directory / "drill.env"
     envfile.write_text(
@@ -85,7 +87,26 @@ def main():
             "head",
         ]
     )
-    operation("ops", "/opt/erasure_restore_drill.py", "seed")
+    script = (
+        "/opt/b2_erasure_drill.py"
+        if args.b2_isolated
+        else "/opt/erasure_restore_drill.py"
+    )
+    if args.b2_isolated:
+        command(
+            [
+                "run",
+                "--rm",
+                "--no-deps",
+                "--user",
+                "0",
+                "ops",
+                "python",
+                "-c",
+                "import os;from pathlib import Path;p=Path('/test-b2-store');p.chmod(0o700);os.chown(p,10001,10001)",
+            ]
+        )
+    operation("ops", script, "seed")
     command(
         [
             "exec",
@@ -111,7 +132,7 @@ def main():
             ],
             target=target,
         )
-    operation("ops", "/opt/erasure_restore_drill.py", "erase")
+    operation("ops", script, "erase")
     command(
         [
             "exec",
@@ -147,13 +168,15 @@ def main():
             source=source,
         )
     operation("restored", "/opt/ops/media.py", "finalize-restore")
-    operation("restored", "/opt/erasure_restore_drill.py", "restored")
-    operation("restored", "/opt/erasure_restore_drill.py", "peer")
+    operation("restored", script, "restored")
+    operation("restored", script, "peer")
     report = {
         **json.loads((proof / "erasure-restored.json").read_text()),
         **json.loads((proof / "erasure-peer.json").read_text()),
         "proof_directory": str(proof),
     }
+    if args.b2_isolated:
+        report.update(json.loads((proof / "b2-drill.json").read_text()))
     (directory / "result.json").write_text(
         json.dumps(report, indent=2), encoding="utf-8"
     )

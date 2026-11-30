@@ -16,6 +16,7 @@ x-env: &env
   ERASURE_JOURNAL_ROOT: /var/lib/poidem/erasure-journal
   ERASURE_JOURNAL_KEY: ${DRILL_JOURNAL_KEY:-}
   ERASURE_HOLD_KEY: ${DRILL_HOLD_KEY:-}
+  POIDEM_ISOLATED_B2_DRILL: ${DRILL_B2_ADAPTER:-0}
 x-tool: &tool
   image: poidem-stage13-drill:local
   build: {context: ../backend, target: test}
@@ -30,6 +31,9 @@ x-tool: &tool
     - ../scripts/backup_local.py:/opt/backup_local.py:ro
     - ../scripts/stage13_drill.py:/opt/stage13_drill.py:ro
     - ../scripts/erasure_restore_drill.py:/opt/erasure_restore_drill.py:ro
+    - ../scripts/b2_erasure_drill.py:/opt/b2_erasure_drill.py:ro
+    - ../backend/tests/b2_drill_store.py:/opt/b2_drill_store.py:ro
+    - b2-drill-store:/test-b2-store
     - ${DRILL_PROOF_DIRECTORY:?Set ignored proof directory}:/proof
 services:
   db:
@@ -76,6 +80,9 @@ services:
       - ../scripts/backup_local.py:/opt/backup_local.py:ro
       - ../scripts/stage13_drill.py:/opt/stage13_drill.py:ro
       - ../scripts/erasure_restore_drill.py:/opt/erasure_restore_drill.py:ro
+      - ../scripts/b2_erasure_drill.py:/opt/b2_erasure_drill.py:ro
+      - ../backend/tests/b2_drill_store.py:/opt/b2_drill_store.py:ro
+      - b2-drill-store:/test-b2-store
       - ${DRILL_PROOF_DIRECTORY:?Set ignored proof directory}:/proof
     command: [python, /opt/stage13_drill.py, verify-restored]
 networks:
@@ -85,3 +92,4 @@ volumes:
   source-media:
   restored-media:
   drill-erasure-journal:
+  b2-drill-store:

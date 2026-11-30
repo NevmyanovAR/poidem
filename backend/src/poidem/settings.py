@@ -71,6 +71,18 @@ class Settings(BaseSettings):
     erasure_journal_key: SecretStr | None = Field(default=None, repr=False)
     erasure_hold_key: SecretStr | None = Field(default=None, repr=False)
     erasure_journal_external_ready: bool = False
+    erasure_journal_backend: Literal["ssh", "b2_s3"] = "ssh"
+    erasure_b2_endpoint: str = ""
+    erasure_b2_region: str = ""
+    erasure_b2_bucket: str = ""
+    erasure_b2_key_id: SecretStr | None = Field(default=None, repr=False)
+    erasure_b2_application_key: SecretStr | None = Field(default=None, repr=False)
+    erasure_b2_journal_id: str = ""
+    erasure_b2_genesis_sha256: str = ""
+    erasure_b2_retention_days: int = Field(default=365, ge=1, le=3650)
+    erasure_b2_renew_before_days: int = Field(default=60, ge=0, le=180)
+    erasure_b2_policy_approved: bool = False
+    erasure_b2_max_versions: int = Field(default=4096, ge=10, le=100000)
     erasure_journal_ssh_config: Path | None = None
     erasure_journal_ssh_host: str = "poidem-journal"
 
@@ -79,6 +91,8 @@ class Settings(BaseSettings):
         "erasure_journal_key",
         "erasure_hold_key",
         "erasure_journal_ssh_config",
+        "erasure_b2_key_id",
+        "erasure_b2_application_key",
         mode="before",
     )
     @classmethod

@@ -1,5 +1,11 @@
 # Серверная основа «Пойдём?»
 
+**D77:** независимый journal через `b2_s3` или прежний SSH; новая зависимость
+`boto3==1.44.15`. B2 получает только API/ops; миграций/новых API/изменений frontend нет.
+Первое подключение явно связывает существующий ID и genesis SHA256; startup/wipe/
+restore проверяют удалённые версии, а не Boolean readiness. Реальная COMPLIANCE
+приёмка ещё не выполнена. [Настройка и тесты](../docs/BACKBLAZE_JOURNAL_SETUP.md).
+
 **Актуально D75:** head0020/44таблицы. Два поля подписки users, прежний
 notification_jobs/один бот; новые GET/PUT admin/notification-settings.
 Внешний journal ACK обязателен до production-стирания; локальная разработка

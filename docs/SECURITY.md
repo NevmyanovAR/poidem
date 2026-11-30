@@ -1,5 +1,15 @@
 # Безопасность серверного MVP
 
+**D77:** для `b2_s3` только API/ops получают ограниченный Application Key одного
+private bucket/prefix, без deleteFiles/управления bucket/создания ключей. Оригинальные
+Fernet не меняются, HMAC выводится с отдельным purpose. Полный аудит всех версий,
+явные VersionId, sequence/hash-chain/genesis pin и подписанный горизонт COMPLIANCE;
+marker/fork/expiry/rollback/ошибка сети блокируют wipe/start/restore. Срок продлевается
+без автоматической очистки. Один writer/shared-volume lock, не active-active.
+Нет PII/секретов в диагностике; ключи не поступают боту, frontend, Nginx и migrator.
+SSH ниже сохранён для совместимости. Реальный B2 контракт ещё не проверен.
+[Модель угроз, полномочия и ручная приёмка](BACKBLAZE_JOURNAL_SETUP.md).
+
 **D75:** staff-уведомления без персональных данных; active role/opt-in/binding
 повторно перед send, прежний team lock/CSRF/context. Обычный пользователь/analyst
 не управляет подпиской. Backup SSH — pinned host key + root-owned forced-command,

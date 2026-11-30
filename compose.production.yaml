@@ -47,6 +47,20 @@ x-environment: &environment
   LATE_CANCELLATION_SECONDS: ${LATE_CANCELLATION_SECONDS:-7200}
   MEETING_PROPOSALS_PER_MINUTE: ${MEETING_PROPOSALS_PER_MINUTE:-3}
 
+x-b2-environment: &b2-environment
+  ERASURE_JOURNAL_BACKEND: ${ERASURE_JOURNAL_BACKEND:-ssh}
+  ERASURE_B2_ENDPOINT: ${ERASURE_B2_ENDPOINT:-}
+  ERASURE_B2_REGION: ${ERASURE_B2_REGION:-}
+  ERASURE_B2_BUCKET: ${ERASURE_B2_BUCKET:-}
+  ERASURE_B2_KEY_ID: ${ERASURE_B2_KEY_ID:-}
+  ERASURE_B2_APPLICATION_KEY: ${ERASURE_B2_APPLICATION_KEY:-}
+  ERASURE_B2_JOURNAL_ID: ${ERASURE_B2_JOURNAL_ID:-}
+  ERASURE_B2_GENESIS_SHA256: ${ERASURE_B2_GENESIS_SHA256:-}
+  ERASURE_B2_RETENTION_DAYS: ${ERASURE_B2_RETENTION_DAYS:-365}
+  ERASURE_B2_RENEW_BEFORE_DAYS: ${ERASURE_B2_RENEW_BEFORE_DAYS:-60}
+  ERASURE_B2_POLICY_APPROVED: ${ERASURE_B2_POLICY_APPROVED:-false}
+  ERASURE_B2_MAX_VERSIONS: ${ERASURE_B2_MAX_VERSIONS:-4096}
+
 services:
   db:
     image: ${POSTGRES_IMAGE:-postgres:17@sha256:b60e90042aa6b8dbecd58e224b3e36114dbf8ad754465264c2476ad58a86e45c}
@@ -94,7 +108,7 @@ services:
     mem_limit: 768m
     cpus: 1.0
     environment:
-      <<: *environment
+      <<: [*environment, *b2-environment]
       ERASURE_JOURNAL_ROOT: /var/lib/poidem/erasure-journal
       ERASURE_JOURNAL_KEY: ${ERASURE_JOURNAL_KEY:-}
       ERASURE_HOLD_KEY: ${ERASURE_HOLD_KEY:-}
@@ -191,7 +205,7 @@ services:
     restart: "no"
     mem_limit: 384m
     environment:
-      <<: *environment
+      <<: [*environment, *b2-environment]
       TELEGRAM_BOT_TOKEN: ""
       ERASURE_JOURNAL_ROOT: /var/lib/poidem/erasure-journal
       ERASURE_JOURNAL_KEY: ${ERASURE_JOURNAL_KEY:-}

@@ -26,9 +26,30 @@ def seal(envfile, recipients, output, journal_id):
     output = Path(output)
     if output.exists() or output.is_symlink() or output.suffix != ".age":
         raise ValueError("New encrypted age destination required")
+    recovery = {"journal_id": identity, **keys}
+    if values.get("ERASURE_JOURNAL_BACKEND") == "b2_s3":
+        import re
+
+        pin = values.get("ERASURE_B2_GENESIS_SHA256", "")
+        if values.get("ERASURE_B2_JOURNAL_ID") != identity or not re.fullmatch(
+            r"[a-f0-9]{64}", pin
+        ):
+            raise ValueError("Verified B2 journal identity and genesis pin required")
+        recovery.update(
+            {
+                name: values[name]
+                for name in (
+                    "ERASURE_B2_GENESIS_SHA256",
+                    "ERASURE_B2_JOURNAL_ID",
+                    "ERASURE_B2_ENDPOINT",
+                    "ERASURE_B2_BUCKET",
+                    "ERASURE_B2_REGION",
+                )
+            }
+        )
     result = subprocess.run(
         ["age", "-R", str(recipients), "-o", str(output)],
-        input=json.dumps({"journal_id": identity, **keys}).encode(),
+        input=json.dumps(recovery).encode(),
         capture_output=True,
         check=False,
     )

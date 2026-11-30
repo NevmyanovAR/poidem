@@ -18,7 +18,17 @@ def export_current(settings, output):
     root, cipher = journal.configured(settings)
     with journal.locked(root):
         anchor, _ = journal.load_locked(root, cipher)
-        if settings.app_env == "production" or settings.erasure_journal_ssh_config:
+        if settings.erasure_journal_backend == "b2_s3":
+            # mirror above performed a fresh independent scan; local state must cover this index.
+            saved = json.loads(cipher.decrypt((root / ".b2-state").read_bytes()))
+            if (
+                saved.get("entries_sha256")
+                != hashlib.sha256(
+                    json.dumps(anchor["entries"], sort_keys=True, separators=(",", ":")).encode()
+                ).hexdigest()
+            ):
+                raise ValueError("Journal changed after independent confirmation; retry")
+        elif settings.app_env == "production" or settings.erasure_journal_ssh_config:
             saved = json.loads(cipher.decrypt((root / ".mirror-ack").read_bytes()))
             if saved["journal_id"] != anchor["journal_id"] or saved["entries"] != anchor["entries"]:
                 raise ValueError("Journal changed after independent confirmation; retry")
@@ -33,6 +43,8 @@ def export_current(settings, output):
 
 
 def mirror(settings, *, force=False):
+    if settings.erasure_journal_backend == "b2_s3":
+        return b2_operation(settings, "mirror")  # No cached B2 readiness or local ACK.
     if not settings.erasure_journal_ssh_config:
         if settings.app_env == "production":
             raise AppError(
@@ -103,4 +115,22 @@ def mirror(settings, *, force=False):
             503,
             "ERASURE_REMOTE_UNAVAILABLE",
             "Внешний журнал не подтвердил запись. Удаление не завершено",
+        ) from None
+
+
+def b2_operation(settings, operation):
+    from poidem.services import b2_journal
+    from poidem.services.b2_store import JournalError
+
+    try:
+        return getattr(b2_journal, operation)(settings)
+    except JournalError as error:
+        raise AppError(
+            503,
+            str(error),
+            "B2 не подтвердил журнал удаления. Проверь подключение и целостность журнала",
+        ) from None
+    except Exception:
+        raise AppError(
+            503, "B2_UNAVAILABLE", "B2 недоступен или не подтвердил журнал. Удаление не завершено"
         ) from None

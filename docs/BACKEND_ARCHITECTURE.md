@@ -1,5 +1,12 @@
 # Архитектура backend «Пойдём?»
 
+**D77:** интерфейс `journal_remote.mirror/export_current` теперь выбирает SSH или
+`b2_s3`. Новые `b2_store.py` (S3/Native preflight) и `b2_journal.py` (подписанная
+append-only цепочка/все версии/retention) расширяют прежний local journal, не
+заменяют модели удаления. Existing API cleanup ежедневно проверяет горизонт;
+нового сервиса/scheduler нет. Credentials только API/ops, HTTP API/frontend и
+схема head0020/44таблицы неизменны. [Подключение и границы](BACKBLAZE_JOURNAL_SETUP.md).
+
 **D75 / этап13.2:** прежний worker одного bot-процесса планирует staff-сводки
 через notification_jobs, без отдельного scheduler/бота/таблицы. Head0020/44таблицы.
 Прежний consistent backup расширен ограничением SSH uploader; внешний receiver

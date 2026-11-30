@@ -163,15 +163,38 @@ def main():
             "backup-failure",
             "backup-size",
             "export-erasure-journal",
+            "connect-b2-journal",
+            "restore-b2-journal",
         ],
     )
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--confirm-journal-current", action="store_true")
     parser.add_argument("--confirm-index-repair", action="store_true")
     parser.add_argument("--operation", type=uuid.UUID)
+    parser.add_argument("--expected-journal-id", type=uuid.UUID)
+    parser.add_argument("--confirm-writers-stopped", action="store_true")
     args = parser.parse_args()
     settings = load_settings()
-    if args.action == "export-erasure-journal":
+    if args.action in ("connect-b2-journal", "restore-b2-journal"):
+        if (
+            settings.erasure_journal_backend != "b2_s3"
+            or not args.confirm_writers_stopped
+            or str(args.expected_journal_id) != settings.erasure_b2_journal_id
+        ):
+            raise ValueError(
+                "Explicit stopped writers and original journal identity required"
+            )
+        from poidem.services.journal_remote import b2_operation
+
+        print(
+            json.dumps(
+                b2_operation(
+                    settings,
+                    "bootstrap" if args.action == "connect-b2-journal" else "restore",
+                )
+            )
+        )
+    elif args.action == "export-erasure-journal":
         from poidem.services.journal_remote import export_current
 
         export_current(settings, sys.stdout.buffer)
@@ -211,6 +234,10 @@ def main():
             )
         )
     elif args.action == "init-erasure-journal":
+        if settings.erasure_journal_backend == "b2_s3":
+            raise ValueError(
+                "Connect or restore the existing B2 journal; never reinitialize it"
+            )
         from poidem.services.erasure_journal import (
             assert_bootstrap_database,
             initialize,
@@ -308,5 +335,10 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception:  # noqa: BLE001 -- never print raw database/media failures
-        raise SystemExit("Operation failed; no sensitive details are logged") from None
+    except Exception as error:  # noqa: BLE001 -- never print raw database/media failures
+        from poidem.api.errors import AppError
+
+        code = f" [{error.code}]" if isinstance(error, AppError) else ""
+        raise SystemExit(
+            f"Operation failed{code}; no sensitive details are logged"
+        ) from None

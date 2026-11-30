@@ -65,6 +65,7 @@ pgdata/
 .tools/
 references/review/
 deploy/backup.env
+deploy/b2-test.env
 deploy/backup.env.*
 !deploy/backup.env.example
 

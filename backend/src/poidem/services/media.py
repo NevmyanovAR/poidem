@@ -7,6 +7,7 @@ import warnings
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from time import monotonic
 
 import anyio
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -156,6 +157,7 @@ async def try_drain_deletions(database, settings: Settings, keys: list[str]) -> 
 
 
 async def cleanup_loop(database, settings: Settings) -> None:
+    b2_due = monotonic() + 86400  # Startup already verifies the external journal.
     while True:
         try:
             from poidem.services import photo_verification
@@ -166,6 +168,7 @@ async def cleanup_loop(database, settings: Settings) -> None:
             await collect_orphans(database, settings)
             await drain_deletions(database, settings)
             from poidem.services.erasure_maintenance import cleanup as erasure_cleanup
+
             await erasure_cleanup(database, settings)
             async with database.sessions() as session:
                 await session.execute(
@@ -176,6 +179,10 @@ async def cleanup_loop(database, settings: Settings) -> None:
                 await session.commit()
         except Exception:
             logger.warning("media_cleanup_unavailable")
+        if settings.erasure_journal_backend == "b2_s3":
+            from poidem.services.b2_journal import maintenance
+
+            b2_due = await maintenance(settings, b2_due, monotonic())
         await asyncio.sleep(30)
 
 

@@ -27,7 +27,11 @@ def configured(settings):
             "ERASURE_STORAGE_UNAVAILABLE",
             "Защищённое хранилище удаления ещё не настроено. Передай заявку администратору",
         )
-    if settings.app_env == "production" and not settings.erasure_journal_external_ready:
+    if (
+        settings.app_env == "production"
+        and settings.erasure_journal_backend == "ssh"
+        and not settings.erasure_journal_external_ready
+    ):
         raise AppError(
             503,
             "ERASURE_STORAGE_UNAVAILABLE",
