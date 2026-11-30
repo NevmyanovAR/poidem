@@ -69,17 +69,13 @@ async def decide(session, actor, identity, payload, request_id):
         raise AppError(
             409, "PLACE_CHECK_CONFLICT", "Сведения или решение уже изменились — обнови очередь"
         )
-    if payload.decision == "confirmed" and not payload.evidence_confirmed:
-        raise AppError(
-            422, "PLACE_CHECK_EVIDENCE", "Подтверди, что название и адрес сверены по источникам"
-        )
     previous = plan.place_check_status
     plan.place_check_status = payload.decision
     plan.place_checked_revision = plan.place_revision
     plan.place_review_version += 1
     plan.place_checked_by = actor.user_id
     plan.place_checked_at = plans.now()
-    plan.place_check_reason = payload.reason
+    plan.place_check_reason = payload.reason if payload.decision == "unconfirmed" else None
     session.add(
         AdminAuditLog(
             actor_id=actor.user_id,
@@ -88,7 +84,10 @@ async def decide(session, actor, identity, payload, request_id):
             object_version=plan.place_review_version,
             old_status=previous,
             new_status=payload.decision,
-            reason_code=payload.reason,
+            reason_code=payload.reason if payload.decision == "unconfirmed" else "checked_in_ui",
+            context_data={"place_revision": plan.place_revision,
+                          "name": plan.place_name, "address": plan.place_address,
+                          "legacy_place": plan.place if plan.place_name is None else None},
             request_id=request_id,
         )
     )

@@ -49,7 +49,7 @@ class ResponseHistoryDTO(BaseModel):
     plan_title: str
     author_name: str
     responder_name: str
-    responder_age: int
+    responder_age: int | None
     captured_at: datetime
     source: Literal["response", "legacy"]
 
@@ -60,7 +60,15 @@ class ResponseDTO(BaseModel):
     plan: PlanDTO | None
     status: str
     display_status: Literal[
-        "waiting", "accepted", "rejected", "closed", "expired", "cancelled", "unavailable"
+        "waiting",
+        "accepted",
+        "rejected",
+        "closed",
+        "expired",
+        "cancelled",
+        "unavailable",
+        "withdrawn",
+        "participant_erased",
     ]
     version: int
     created_at: datetime
@@ -85,6 +93,7 @@ class ResponsePage(BaseModel):
 class ParticipantDTO(BaseModel):
     role: Literal["author", "responder"]
     profile: PublicProfileDTO | None
+    deleted: bool = False
 
 
 class MatchDTO(BaseModel):

@@ -25,6 +25,9 @@ def deadline(match):
 
 
 async def schedule(session, match):
+    from poidem.services.meeting_reminders import schedule as schedule_reminder
+
+    await schedule_reminder(session, match)
     survey = Survey(
         match_id=match.id,
         scheduled_at=match.meeting_starts_at + timedelta(hours=2),
@@ -47,10 +50,11 @@ async def schedule(session, match):
         )
 
 
-def token_for(survey_id, side, settings):
+def token_for(survey_id, side, settings, version=None):
     # В БД только hash; callback также проверяет реального Telegram-отправителя.
     key = settings.telegram_bot_token.get_secret_value().encode()
-    value = hmac.digest(key, f"survey:{survey_id}:{side}".encode(), "sha256")[:16]
+    suffix = f":v:{version}" if version is not None else ""
+    value = hmac.digest(key, f"survey:{survey_id}:{side}{suffix}".encode(), "sha256")[:16]
     return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
 
@@ -60,6 +64,7 @@ def keyboard(token, stage="question"):
         "rating": [(str(number), f"r{number}") for number in range(1, 6)],
         "saved_yes": [("Добавить комментарий", "comment"), ("Изменить ответ", "edit")],
         "saved_no": [("Изменить ответ", "edit")],
+        "consent": [("Согласен, оставить оценку", "consent"), ("Без оценки", "skip")],
     }[stage]
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -78,6 +83,11 @@ async def delivery(session, job, settings):
     if not survey or survey.policy_version != POLICY:
         return None
     match = await session.get(Match, survey.match_id)
+    if (
+        job.entity_ref.get("context_version", match.accepted_plan_version)
+        != survey.meeting_context_version
+    ):
+        return None
     side = job.entity_ref["side"]
     if side not in ("author", "responder"):
         return None
@@ -96,7 +106,7 @@ async def delivery(session, job, settings):
     recipient = await session.get(SurveyRecipient, (survey.id, side))
     if not recipient:
         return None
-    token = token_for(survey.id, side, settings)
+    token = token_for(survey.id, side, settings, survey.meeting_context_version)
     recipient.callback_token_hash = digest(token)
     survey.state = "available"
     return await question(session, survey), keyboard(token)
@@ -132,7 +142,20 @@ async def recipient_for(session, telegram_id, token=None, prompt_id=None):
         query = query.where(SurveyRecipient.comment_prompt_message_id == prompt_id)
     else:
         raise unavailable()
-    row = (await session.execute(query.with_for_update(of=Survey))).first()
+    initial = (await session.execute(query)).first()
+    if not initial:
+        raise unavailable()
+    await session.scalar(
+        select(Plan)
+        .where(Plan.id == initial[3].id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    row = (
+        await session.execute(
+            query.with_for_update(of=Survey).execution_options(populate_existing=True)
+        )
+    ).first()
     if not row:
         raise unavailable()
     recipient, survey, match, plan = row
@@ -154,16 +177,21 @@ async def answer(session, telegram_id, token, action):
     current = await session.get(FeedbackAnswer, (survey.id, recipient.participant_side))
     if action == "edit":
         return await question(session, survey), keyboard(token), False
-    if action not in ("y", "n", "comment", *(f"r{n}" for n in range(1, 6))):
+    if action not in ("y", "n", "comment", "consent", "skip", *(f"r{n}" for n in range(1, 6))):
         raise unavailable()
     if current is None:
         current = FeedbackAnswer(survey_id=survey.id, participant_side=recipient.participant_side)
         session.add(current)
     previous = (current.met, current.rating, current.comment, current.completion_state)
     if action == "y":
+        from poidem.services.meeting_feedback import REVIEW_NOTICE
+
         current.met = True
         current.rating = None
-        current.completion_state = "in_progress"
+        current.completion_state = "submitted"
+        if not current.legacy_private:
+            current.moderation_consent_version = REVIEW_NOTICE
+            current.moderation_consented_at = plans.now()
     elif action == "n":
         current.met = False
         current.rating = None
@@ -172,6 +200,32 @@ async def answer(session, telegram_id, token, action):
         recipient.comment_prompt_message_id = None
     else:
         if current.met is not True:
+            raise unavailable()
+        from poidem.services.meeting_feedback import (
+            REVIEW_CONSENT,
+            REVIEW_NOTICE,
+            REVIEW_NOTICE_TEXT,
+        )
+
+        if action == "skip":
+            return (
+                text_message("Ответ о встрече сохранён", "Оценка и комментарий необязательны"),
+                keyboard(token, "saved_no"),
+                False,
+            )
+        if action == "consent":
+            if not current.legacy_private:
+                current.moderation_consent_version = REVIEW_NOTICE
+                current.moderation_consented_at = plans.now()
+            return (
+                text_message("Как оценишь встречу?", REVIEW_NOTICE_TEXT),
+                keyboard(token, "rating"),
+                False,
+            )
+        if not current.legacy_private and current.moderation_consent_version not in (
+            REVIEW_CONSENT,
+            REVIEW_NOTICE,
+        ):
             raise unavailable()
         if action == "comment":
             if current.rating is None:
@@ -185,9 +239,24 @@ async def answer(session, telegram_id, token, action):
         current.completion_state = "submitted"
     if previous != (current.met, current.rating, current.comment, current.completion_state):
         current.updated_at = plans.now()
+        current.review_version = (current.review_version or 1) + 1
         current.submitted_at = plans.now() if current.completion_state == "submitted" else None
     if current.met and current.rating is None:
-        return text_message("Как оценишь встречу?", "От 1 до 5"), keyboard(token, "rating"), False
+        from poidem.services.meeting_feedback import REVIEW_NOTICE_TEXT
+
+        if current.legacy_private:
+            return (
+                text_message(
+                    "Ответ о встрече сохранён", "Прежние оценка и комментарий остаются приватными"
+                ),
+                keyboard(token, "rating"),
+                False,
+            )
+        return (
+            text_message("Ответ о встрече сохранён", REVIEW_NOTICE_TEXT, "Оценка необязательна"),
+            keyboard(token, "rating"),
+            False,
+        )
     return (
         text_message("Ответ сохранён", "Комментарий необязателен" if current.met else ""),
         keyboard(token, "saved_yes" if current.met else "saved_no"),
@@ -200,10 +269,18 @@ async def comment(session, telegram_id, prompt_id, body):
     current = await session.get(FeedbackAnswer, (survey.id, recipient.participant_side))
     if not current or current.met is not True or current.rating is None:
         raise unavailable()
+    from poidem.services.meeting_feedback import REVIEW_CONSENT, REVIEW_NOTICE
+
+    if not current.legacy_private and current.moderation_consent_version not in (
+        REVIEW_CONSENT,
+        REVIEW_NOTICE,
+    ):
+        raise unavailable()
     if not body.strip() or len(body) > 2000:
         raise AppError(422, "FEEDBACK_COMMENT_INVALID", "Комментарий: от 1 до 2000 символов")
     if current.comment != body.strip():
         current.comment = body.strip()
         current.updated_at = plans.now()
         current.submitted_at = plans.now()
+        current.review_version += 1
     return text_message("Комментарий сохранён")

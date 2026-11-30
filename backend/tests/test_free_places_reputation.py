@@ -87,8 +87,7 @@ def test_free_publication_review_and_reset(members, migration_engine, monkeypatc
     grant(migration_engine, ba)
     queue = b.get("/api/v1/admin/place-checks").json()
     assert queue["items"][0]["plan_title"] == plan["title"]
-    assert check_place(members[1], plan, evidence_confirmed=False).status_code == 422
-    assert check_place(members[1], plan).status_code == 200
+    assert check_place(members[1], plan, evidence_confirmed=False, reason="").status_code == 200
     assert check_place(members[1], plan).status_code == 409
     checked = a.get(f"/api/v1/plans/{plan['id']}").json()["plan"]
     assert checked["place_check_status"] == "confirmed" and checked["version"] == plan["version"]

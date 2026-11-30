@@ -11,6 +11,14 @@ deploy/acme/
 deploy/releases/
 *.pem
 *.key
+**/.ssh/
+id_ed25519
+id_rsa
+**/upload_ed25519
+**/*-upload_ed25519
+.mirror-ack
+*.receipt
+*backup-identity*.txt
 
 # JavaScript / TypeScript
 node_modules/
@@ -43,11 +51,22 @@ uploads/
 logs/
 *.log
 backups/
+/PoidemBackups/
+/poidem-recovery/
+*.partial
 *.dump
+*.age
+*.tar
+*.tar.gz
+poidem-*.zip
 *.sql.gz
 pgdata/
 .local/
 .tools/
+references/review/
+deploy/backup.env
+deploy/backup.env.*
+!deploy/backup.env.example
 
 # Local editor / OS files
 .idea/

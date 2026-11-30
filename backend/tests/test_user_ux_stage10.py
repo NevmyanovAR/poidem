@@ -27,7 +27,7 @@ def test_plan_actions_are_owner_only_and_match_existing_commands(members):
     assert all(item["plan"]["allowed_actions"] for item in own_items)
 
 
-def test_historical_rejection_does_not_restore_edit_or_cancel(members):
+def test_historical_rejection_does_not_restore_edit_but_allows_cancel(members):
     (a, aa), (b, bb) = members
     plan = published(members)
     response = respond(b, bb, plan).json()["response"]
@@ -40,16 +40,16 @@ def test_historical_rejection_does_not_restore_edit_or_cancel(members):
         ).status_code
         == 200
     )
-    assert a.get(f"/api/v1/plans/{plan['id']}").json()["plan"]["allowed_actions"] == []
+    assert a.get(f"/api/v1/plans/{plan['id']}").json()["plan"]["allowed_actions"] == ["cancel"]
     own = a.get("/api/v1/me/plans").json()["items"][0]
-    assert own["allowed_actions"] == []
+    assert own["allowed_actions"] == ["cancel"]
     assert (
         a.post(
             f"/api/v1/plans/{plan['id']}/cancel",
             json={"expected_version": own["version"]},
             headers=headers(aa),
         ).status_code
-        == 409
+        == 200
     )
 
 

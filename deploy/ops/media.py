@@ -2,23 +2,28 @@
 
 import argparse
 import asyncio
+import json
 import os
 import re
 import sys
 import tarfile
+import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 
-from sqlalchemy import create_engine, select, text
-
 from poidem.db.models import BotHeartbeat
+from poidem.db.session import Database
 from poidem.services.bot_health import status
 from poidem.settings import load_settings
+from sqlalchemy import create_engine, select, text, update
 
 
 def bot_healthy(rows, at):
     healthy = {
-        row["component"] for row in rows if status(SimpleNamespace(**row), at)["state"] == "ok"
+        row["component"]
+        for row in rows
+        if status(SimpleNamespace(**row), at)["state"] == "ok"
     }
     return healthy == {"polling", "worker"}
 
@@ -34,7 +39,11 @@ def export_media(settings, allowed, output):
     with tarfile.open(fileobj=output, mode="w|") as target:
         for key in sorted(allowed):
             source = root / media_key(key)
-            if source.is_symlink() or source.resolve().parent != root or not source.is_file():
+            if (
+                source.is_symlink()
+                or source.resolve().parent != root
+                or not source.is_file()
+            ):
                 raise ValueError("Referenced photo missing; backup is incomplete")
             info = target.gettarinfo(str(source), arcname=key)
             if info.size > settings.photo_max_bytes:
@@ -87,7 +96,7 @@ def import_media(settings, allowed, source):
 
 
 async def finalize_restore(settings):
-    from poidem.db.models import PhotoVerification
+    from poidem.db.models import NotificationJob, PhotoVerification, SurveyRecipient
     from poidem.db.session import Database
     from poidem.services.photo_verification import clear_materials, expire
 
@@ -96,14 +105,40 @@ async def finalize_restore(settings):
         async with database.sessions() as session:
             # Restored session cookies must not resurrect old access.
             await session.execute(
-                text("UPDATE auth_sessions SET revoked_at=now() WHERE revoked_at IS NULL")
+                text(
+                    "UPDATE auth_sessions SET revoked_at=now() WHERE revoked_at IS NULL"
+                )
             )
-            for entry in await session.scalars(select(PhotoVerification).with_for_update()):
+            # A restored outbox cannot know which messages were delivered after its snapshot.
+            # Never replay pending/retry/leased jobs when the operator resumes polling.
+            await session.execute(
+                update(NotificationJob)
+                .where(NotificationJob.state.in_(("pending", "retry", "leased")))
+                .values(
+                    state="suppressed",
+                    safe_error_code="backup_restore",
+                    lease_until=None,
+                    lease_owner=None,
+                )
+            )
+            # Old bot buttons must not authorize writes into a restored snapshot.
+            await session.execute(
+                update(SurveyRecipient).values(
+                    callback_token_hash=None,
+                    comment_prompt_message_id=None,
+                )
+            )
+            for entry in await session.scalars(
+                select(PhotoVerification).with_for_update()
+            ):
                 if entry.state == "pending":
                     entry.expires_at = datetime.now(UTC)
                     await expire(session, entry)
                     entry.reason_code = "backup_restore"
                 await clear_materials(session, entry)
+            from poidem.services.erasure_recovery import mark_restored
+
+            await mark_restored(session)
             await session.commit()
     finally:
         await database.close()
@@ -120,11 +155,121 @@ def main():
             "bot-health",
             "schema-head",
             "check-empty-media",
+            "init-erasure-journal",
+            "erasure-reference",
+            "reconcile-erasure",
+            "verify-erasure",
+            "repair-erasure-index",
+            "backup-failure",
+            "backup-size",
+            "export-erasure-journal",
         ],
     )
+    parser.add_argument("--reference", type=Path)
+    parser.add_argument("--confirm-journal-current", action="store_true")
+    parser.add_argument("--confirm-index-repair", action="store_true")
+    parser.add_argument("--operation", type=uuid.UUID)
     args = parser.parse_args()
     settings = load_settings()
-    if args.action == "check-empty-media":
+    if args.action == "export-erasure-journal":
+        from poidem.services.journal_remote import export_current
+
+        export_current(settings, sys.stdout.buffer)
+    elif args.action == "backup-size":
+        sys.path.insert(0, "/opt")
+        from backup_local import backup_media_keys
+
+        engine = create_engine(
+            settings.database_url.get_secret_value(), hide_parameters=True
+        )
+        try:
+            with engine.connect() as connection:
+                database_bytes = connection.scalar(
+                    text("SELECT pg_database_size(current_database())")
+                )
+        finally:
+            engine.dispose()
+        media_bytes = 0
+        for key in backup_media_keys(settings):
+            path = settings.media_root / media_key(key)
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("Referenced photo missing")
+            media_bytes += path.stat().st_size
+        journal_root = settings.erasure_journal_root
+        journal_bytes = (
+            sum(p.stat().st_size for p in journal_root.glob("*") if p.is_file())
+            if journal_root.exists()
+            else 0
+        )
+        print(
+            json.dumps(
+                {
+                    "database_bytes": database_bytes,
+                    "media_bytes": media_bytes,
+                    "journal_bytes": journal_bytes,
+                }
+            )
+        )
+    elif args.action == "init-erasure-journal":
+        from poidem.services.erasure_journal import (
+            assert_bootstrap_database,
+            initialize,
+        )
+
+        assert_bootstrap_database(settings)
+        bootstrap = settings.model_copy(update={"app_env": "development"})
+        initialize(bootstrap)
+        from poidem.services.erasure_journal import read
+
+        print(
+            json.dumps(
+                {"initialized": True, "journal_id": read(bootstrap)[0]["journal_id"]}
+            )
+        )
+    elif args.action == "backup-failure":
+        from poidem.services.moderation_notifications import backup_failure
+
+        async def record_failure():
+            database = Database(settings)
+            try:
+                async with database.sessions() as session:
+                    await backup_failure(session, args.operation or uuid.uuid4())
+            finally:
+                await database.close()
+
+        asyncio.run(record_failure())
+        print("Owner alert queued; delivery requires available bot and binding")
+    elif args.action == "repair-erasure-index":
+        from poidem.services.erasure_journal import repair_index
+
+        print(json.dumps(repair_index(settings, confirmed=args.confirm_index_repair)))
+    elif args.action == "erasure-reference":
+        from poidem.services.erasure_recovery import reference
+
+        print(json.dumps(reference(settings)))
+    elif args.action in ("reconcile-erasure", "verify-erasure"):
+        from poidem.services import erasure_recovery
+
+        async def operate():
+            database = Database(settings)
+            try:
+                if args.action == "verify-erasure":
+                    return await erasure_recovery.verify(
+                        database, settings, force_remote=args.confirm_journal_current
+                    )
+                if not args.reference:
+                    raise ValueError("Backup journal reference is required")
+                return await erasure_recovery.reconcile(
+                    database,
+                    settings,
+                    json.loads(args.reference.read_text()),
+                    confirmed_current=args.confirm_journal_current,
+                )
+            finally:
+                await database.close()
+
+        print(json.dumps(asyncio.run(operate())))
+    elif args.action == "check-empty-media":
         ensure_empty_media(settings)
     elif args.action == "schema-head":
         from poidem.api.routers.health import migration_heads
@@ -138,7 +283,9 @@ def main():
         )
         try:
             with engine.connect() as connection:
-                rows = connection.execute(select(BotHeartbeat.__table__)).mappings().all()
+                rows = (
+                    connection.execute(select(BotHeartbeat.__table__)).mappings().all()
+                )
             at = datetime.now(UTC)
             if not bot_healthy(rows, at):
                 raise ValueError("Bot heartbeat is not fresh")
@@ -161,5 +308,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
+    except Exception:  # noqa: BLE001 -- never print raw database/media failures
         raise SystemExit("Operation failed; no sensitive details are logged") from None

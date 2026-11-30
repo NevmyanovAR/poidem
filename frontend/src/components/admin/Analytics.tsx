@@ -51,11 +51,15 @@ function AudienceChart({ rows }: { rows: AnalyticsReport['daily'] }) {
   const maximum = Math.max(1, ...rows.flatMap(row => [row.registrations, row.active_users]))
   const x = (i: number) => 35 + 630 * i / Math.max(1, rows.length - 1)
   const y = (value: number) => 165 - 135 * value / maximum
+  const selectAt = (clientX: number, svg: SVGSVGElement) => {
+    const box = svg.getBoundingClientRect()
+    setSelected(Math.max(0, Math.min(rows.length - 1, Math.round(((clientX - box.left) / box.width * 700 - 35) / 630 * (rows.length - 1)))))
+  }
   if (!chosen) return <p>Нет данных за выбранный период</p>
-  return <div className="admin-chart"><div className="admin-chart-legend"><span className="series-registration">Регистрации</span><span className="series-active">Активные по действиям</span></div><svg viewBox="0 0 700 190" role="img" aria-label="Динамика регистраций и действий по дням" onPointerMove={event => { const box = event.currentTarget.getBoundingClientRect(); setSelected(Math.max(0, Math.min(rows.length - 1, Math.round(((event.clientX - box.left) / box.width * 700 - 35) / 630 * (rows.length - 1))))) }}>
+  return <div className="admin-chart"><div className="admin-chart-legend"><span className="series-registration">Регистрации</span><span className="series-active">Активные по действиям</span></div><svg viewBox="0 0 700 190" role="img" aria-label="Динамика регистраций и действий по дням" onPointerDown={event => selectAt(event.clientX, event.currentTarget)} onPointerMove={event => { if ((event.pointerType !== 'mouse' && !event.buttons) || document.activeElement?.matches('input[type=range]')) return; selectAt(event.clientX, event.currentTarget) }}>
     {[0, maximum].map(value => <g key={value}><line x1="35" y1={y(value)} x2="665" y2={y(value)} className="chart-grid" /><text x="4" y={y(value) + 4}>{value}</text></g>)}
     <polyline className="series-registration-line" points={rows.map((row, i) => `${x(i)},${y(row.registrations)}`).join(' ')} /><polyline className="series-active-line" points={rows.map((row, i) => `${x(i)},${y(row.active_users)}`).join(' ')} />
     <line className="chart-selector" x1={x(index)} x2={x(index)} y1="20" y2="165" /><circle cx={x(index)} cy={y(chosen.registrations)} r="4" className="series-registration-dot" /><circle cx={x(index)} cy={y(chosen.active_users)} r="4" className="series-active-dot" />
     <text x="35" y="186">{rows[0].date}</text><text x="665" y="186" textAnchor="end">{rows.at(-1)?.date}</text>
-  </svg><label className="admin-chart-slider">День на графике<input type="range" min="0" max={rows.length - 1} value={index} onChange={event => setSelected(Number(event.target.value))} /></label><output aria-live="polite">{chosen.date} · Регистрации: {number(chosen.registrations)} · Активные: {number(chosen.active_users)}</output></div>
+  </svg><label className="admin-chart-slider">День на графике<input type="range" min="0" max={rows.length - 1} value={index} onInput={event => setSelected(Number(event.currentTarget.value))} onChange={event => setSelected(Number(event.target.value))} /></label><output aria-live="polite">{chosen.date} · Регистрации: {number(chosen.registrations)} · Активные: {number(chosen.active_users)}</output></div>
 }

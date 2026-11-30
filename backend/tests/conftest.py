@@ -129,7 +129,11 @@ def accepted_response(db, users, plan):
 
 @pytest.fixture
 def api_settings(configured_settings, migrated_database, tmp_path):
-    return configured_settings.model_copy(
+    from cryptography.fernet import Fernet
+
+    from poidem.services.erasure_journal import initialize
+
+    result = configured_settings.model_copy(
         update={
             "database_url": configured_settings.database_url_test,
             "app_env": "testing",
@@ -147,8 +151,13 @@ def api_settings(configured_settings, migrated_database, tmp_path):
             "session_cookie_secure": False,
             "session_cookie_samesite": "lax",
             "media_root": tmp_path / "media",
+            "erasure_journal_root": tmp_path / "erasure-journal",
+            "erasure_journal_key": SecretStr(Fernet.generate_key().decode()),
+            "erasure_hold_key": SecretStr(Fernet.generate_key().decode()),
         }
     )
+    initialize(result)
+    return result
 
 
 def make_test_client(app):

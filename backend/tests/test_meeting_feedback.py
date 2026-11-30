@@ -35,7 +35,19 @@ def answer(member, match_id, met=True, **fields):
     client, account = member
     return client.post(
         f"/api/v1/matches/{match_id}/feedback",
-        json={"met": met, **({"rating": 4} if met else {}), **fields},
+        json={
+            "met": met,
+            **(
+                {
+                    "rating": 4,
+                    "moderation_consent_accepted": True,
+                    "moderation_consent_version": "meeting-review-moderation-v1",
+                }
+                if met
+                else {}
+            ),
+            **fields,
+        },
         headers=headers(account),
     )
 
@@ -110,7 +122,6 @@ def test_private_ratings_comments_and_foreign_identity_are_not_disclosed(
     [
         {"met": "yes", "rating": 4},
         {"met": 1, "rating": 4},
-        {"met": True},
         {"met": True, "rating": 6},
         {"met": True, "rating": 3.5},
         {"met": True, "rating": True},
@@ -315,9 +326,10 @@ def test_bot_http_share_answers_and_restarting_worker_does_not_duplicate(
         )
         token = delivered["reply_markup"].inline_keyboard[0][0].callback_data.split(":")[1]
         await handler.process(callback(2, 101, f"sv:{token}:y"))
-        # Незавершённое Да не считается завершённым ответом/подтверждением.
-        assert status(members[1][0], meeting[1])["result"]["result"] == "no_data"
+        # Основной вопрос сохранён независимо от добровольной оценки и её согласия.
+        assert status(members[1][0], meeting[1])["result"]["result"] == "insufficient"
         assert answer(members[1], meeting[1]).status_code == 200
+        await handler.process(callback(10003, 101, f"sv:{token}:consent"))
         await handler.process(callback(3, 101, f"sv:{token}:r5"))
         assert status(members[1][0], meeting[1])["result"]["result"] == "mutual_yes"
         assert count(members[0][0]) == 1
@@ -325,6 +337,7 @@ def test_bot_http_share_answers_and_restarting_worker_does_not_duplicate(
     run(bot_settings, first)
 
     async def restarted(db, bot, handler, worker):
+        await handler.process(callback(10003, 101, f"sv:{token}:consent"))
         await handler.process(callback(3, 101, f"sv:{token}:r5"))
         await handler.process(callback(4, 101, f"sv:{token}:r5"))
         assert not await worker.run_once()

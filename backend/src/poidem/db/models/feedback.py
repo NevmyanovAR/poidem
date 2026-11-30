@@ -69,6 +69,12 @@ class FeedbackAnswer(Base):
     )
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    legacy_private: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    moderation_consent_version: Mapped[str | None] = mapped_column(Text)
+    moderation_consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_attention: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    review_note: Mapped[str | None] = mapped_column(Text)
+    review_version: Mapped[int] = mapped_column(server_default="1")
 
 
 class ReliabilityEvent(IdentityMixin, CreatedMixin, Base):

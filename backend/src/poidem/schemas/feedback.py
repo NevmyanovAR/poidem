@@ -9,12 +9,15 @@ class FeedbackWrite(BaseModel):
     met: StrictBool
     rating: StrictInt | None = Field(None, ge=1, le=5)
     comment: str | None = Field(None, max_length=2000)
+    moderation_consent_accepted: StrictBool = False
+    moderation_consent_version: Literal["meeting-review-moderation-v1"] | None = None
+    review_notice_version: Literal["meeting-review-notice-v2"] | None = None
 
     @model_validator(mode="after")
     def validate_answer(self):
         self.comment = self.comment.strip() or None if self.comment is not None else None
-        if self.met and self.rating is None:
-            raise ValueError("После ответа «Да» выбери оценку от 1 до 5")
+        if self.comment is not None and self.rating is None:
+            raise ValueError("Для комментария выбери оценку или сохрани только ответ о встрече")
         if not self.met and (self.rating is not None or self.comment is not None):
             raise ValueError("При ответе «Нет» оценка и комментарий не указываются")
         return self
@@ -26,6 +29,8 @@ class OwnFeedbackDTO(BaseModel):
     comment: str | None
     submitted: bool
     updated_at: datetime
+    legacy_private: bool = False
+    moderation_consent_version: str | None = None
 
 
 class MeetingResultDTO(BaseModel):
@@ -45,6 +50,13 @@ class SurveyDTO(BaseModel):
     other_answered: bool
     result: MeetingResultDTO
     policy_version: str | None
+    review_notice_version: str = "meeting-review-notice-v2"
+    review_notice_text: str = "Отзыв виден модераторам, но не второму участнику"
+    review_consent_version: str = "meeting-review-moderation-v1"
+    review_consent_text: str = (
+        "Оценку и комментарий не увидит другой участник. Они будут доступны модераторам "
+        "для рассмотрения обращений и контроля качества приложения"
+    )
 
 
 class ExperienceDTO(BaseModel):

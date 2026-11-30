@@ -2,7 +2,6 @@ from typing import Annotated
 
 import anyio
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
-from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -183,16 +182,15 @@ async def photo_bytes(photo_id: str, actor: Authenticated, request: Request, ses
     return Response(content, media_type="image/jpeg")
 
 
+@router.get("/me/deletion-preview")
+async def deletion_preview(actor: Authenticated, session: Session):
+    raise AppError(410, "ERASURE_REQUEST_REQUIRED", "Запроси удаление аккаунта в настройках")
+
+
 @router.delete("/me")
 @router.delete("/me/profile")
 async def remove_account(actor: WriteActor, request: Request, session: Session):
-    keys = await profiles.delete_account(session, actor)
-    complete = await media.try_drain_deletions(
-        request.app.state.database, request.app.state.settings, keys
+    raise AppError(
+        409, "ERASURE_REQUEST_REQUIRED",
+        "Отправь заявку на удаление аккаунта в настройках — её исполнит модератор",
     )
-    response = JSONResponse(
-        {"deleted": True, "media_cleanup_pending": not complete},
-        status_code=200 if complete else 202,
-    )
-    clear_cookie(request, response)
-    return response

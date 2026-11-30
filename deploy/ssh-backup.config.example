@@ -1,0 +1,12 @@
+# Application VPS. Replace placeholders, owner deploy, chmod 600.
+Host poidem-backup
+  HostName BACKUP_STORAGE_HOST
+  User poidem-store
+  Port 22
+  IdentityFile /home/deploy/.ssh/poidem-backup-upload_ed25519
+  UserKnownHostsFile /home/deploy/.ssh/poidem-backup_known_hosts
+  StrictHostKeyChecking yes
+  IdentitiesOnly yes
+  BatchMode yes
+  RequestTTY no
+  ClearAllForwardings yes

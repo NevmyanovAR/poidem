@@ -1,0 +1,87 @@
+# Standalone isolated test project. NEVER merge with dev or production Compose.
+name: poidem-stage13-drill
+x-env: &env
+  APP_ENV: testing
+  DATABASE_URL: postgresql+psycopg://poidem_app:${DRILL_APP_PASSWORD:?Set synthetic password}@db:5432/poidem_source_test
+  MIGRATION_DATABASE_URL: postgresql+psycopg://poidem_migrator:${DRILL_MIGRATION_PASSWORD:?Set synthetic password}@db:5432/poidem_source_test
+  TELEGRAM_BOT_TOKEN: 42:unit-test-only-not-a-real-bot
+  NOTIFICATIONS_ENABLED: "false"
+  TRUSTED_HOSTS: '["api","localhost"]'
+  CORS_ORIGINS: '["http://127.0.0.1:5173"]'
+  SESSION_COOKIE_SECURE: "false"
+  SESSION_COOKIE_SAMESITE: lax
+  MEDIA_ROOT: /app/uploads/profiles
+  PHOTO_VERIFICATION_ENABLED: "false"
+  PHOTO_VERIFICATION_POLICY_APPROVED: "false"
+  ERASURE_JOURNAL_ROOT: /var/lib/poidem/erasure-journal
+  ERASURE_JOURNAL_KEY: ${DRILL_JOURNAL_KEY:-}
+  ERASURE_HOLD_KEY: ${DRILL_HOLD_KEY:-}
+x-tool: &tool
+  image: poidem-stage13-drill:local
+  build: {context: ../backend, target: test}
+  restart: "no"
+  networks: [drill]
+  mem_limit: 512m
+  environment: *env
+  volumes:
+    - source-media:/app/uploads
+    - drill-erasure-journal:/var/lib/poidem/erasure-journal
+    - ./ops:/opt/ops:ro
+    - ../scripts/backup_local.py:/opt/backup_local.py:ro
+    - ../scripts/stage13_drill.py:/opt/stage13_drill.py:ro
+    - ../scripts/erasure_restore_drill.py:/opt/erasure_restore_drill.py:ro
+    - ${DRILL_PROOF_DIRECTORY:?Set ignored proof directory}:/proof
+services:
+  db:
+    image: postgres:17@sha256:b60e90042aa6b8dbecd58e224b3e36114dbf8ad754465264c2476ad58a86e45c
+    restart: "no"
+    mem_limit: 384m
+    networks: [drill]
+    environment:
+      POSTGRES_USER: poidem_admin
+      POSTGRES_DB: poidem_source_test
+      POSTGRES_PASSWORD: ${DRILL_ADMIN_PASSWORD:?Set synthetic password}
+      POSTGRES_APP_PASSWORD: ${DRILL_APP_PASSWORD:?Set synthetic password}
+      POSTGRES_MIGRATION_PASSWORD: ${DRILL_MIGRATION_PASSWORD:?Set synthetic password}
+    volumes:
+      - drill-postgres:/var/lib/postgresql/data
+      - ../backend/docker/postgres-init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  ops:
+    <<: *tool
+    command: [python, /opt/stage13_drill.py, seed-and-benchmark]
+  api:
+    <<: *tool
+    command: [python, -m, poidem, --host, 0.0.0.0, --port, "8001"]
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8001/health',timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  restored:
+    <<: *tool
+    environment:
+      <<: *env
+      DATABASE_URL: postgresql+psycopg://poidem_app:${DRILL_APP_PASSWORD:?Set synthetic password}@db:5432/poidem_restored_test
+      MIGRATION_DATABASE_URL: postgresql+psycopg://poidem_migrator:${DRILL_MIGRATION_PASSWORD:?Set synthetic password}@db:5432/poidem_restored_test
+    volumes:
+      - restored-media:/app/uploads
+      - drill-erasure-journal:/var/lib/poidem/erasure-journal
+      - ./ops:/opt/ops:ro
+      - ../scripts/backup_local.py:/opt/backup_local.py:ro
+      - ../scripts/stage13_drill.py:/opt/stage13_drill.py:ro
+      - ../scripts/erasure_restore_drill.py:/opt/erasure_restore_drill.py:ro
+      - ${DRILL_PROOF_DIRECTORY:?Set ignored proof directory}:/proof
+    command: [python, /opt/stage13_drill.py, verify-restored]
+networks:
+  drill: {internal: true}
+volumes:
+  drill-postgres:
+  source-media:
+  restored-media:
+  drill-erasure-journal:

@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CalendarDays, MapPin } from 'lucide-react'
-import { CATEGORIES } from '../data/catalogs'
+import { CATEGORIES, CATEGORY_COVERS } from '../data/catalogs'
 import type { EditorialIdea } from '../api/admin'
 import { useResource } from '../components/admin/common'
 import { CATEGORY_CODES } from '../data/catalogs'
@@ -16,7 +16,7 @@ import { PlacePicker } from '../components/PlacePicker'
 
 type Fields = Pick<Plan, 'title' | 'category' | 'date' | 'time' | 'place' | 'description'> & { placeName: string; placeAddress: string }
 type Errors = Partial<Record<keyof Fields, string>>
-const images = { 'Искусство': '/images/gallery.jpeg', 'Кофе и еда': '/images/dinner.jpeg', 'Прогулки': '/images/museum.jpeg', 'Впечатления': '/images/art.jpeg' }
+const images = CATEGORY_COVERS
 
 export function CreatePlan() {
   const [params] = useSearchParams()

@@ -46,7 +46,7 @@ test('admin overview, honest missing metrics, interactive graph, period and same
   const calls = await setup(page)
   await launch(page, '/admin')
   await expect.poll(async () => { const box = await page.locator('.admin-skip-link').boundingBox(); return box ? box.y + box.height : 0 }).toBeLessThanOrEqual(0)
-  await expect(page.getByRole('navigation', { name: 'Разделы администратора' }).getByRole('button')).toHaveCount(8)
+  await expect(page.getByRole('navigation', { name: 'Разделы администратора' }).getByRole('button')).toHaveCount(9)
   await expect(page.locator('.admin-metric').filter({ hasText: 'Новые пользователи' })).toContainText('12')
   await expect(page.locator('.admin-metric').filter({ hasText: 'Первые публикации' })).toContainText('Нет данных')
   await page.getByRole('button', { name: '7 дней', exact: true }).click()
@@ -93,6 +93,7 @@ test('admin directory paginates and links only to permitted complaint context', 
   await expect(page.locator('.admin-object-detail')).toContainText('Прогулка по выставке')
   for (const width of info.project.name === 'iphone-webkit' || info.project.name === 'android-chrome' ? [320, 390, 430] : [320, 390, 1366]) { await page.setViewportSize({ width, height: 900 }); expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1) }
   await page.screenshot({ path: info.outputPath('admin-plans-desktop.png') })
+  await page.getByRole('button', { name: 'Закрыть подробности', exact: true }).click()
   await page.getByRole('button', { name: 'Система', exact: true }).click()
   await expect(page.locator('.admin-metric').filter({ hasText: 'Обработчик уведомлений' })).toContainText('Нет данных')
   await expect(page.getByRole('heading', { name: 'Очередь уведомлений' })).toBeVisible()

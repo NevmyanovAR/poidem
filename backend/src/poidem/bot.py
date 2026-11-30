@@ -322,6 +322,9 @@ async def serve(settings, *, check=False):
             )
             if revisions != migration_heads():
                 raise BotSetupError("migrations_required")
+        from poidem.services.erasure_recovery import runtime_guard
+
+        await runtime_guard(database, settings, bot=True)
         identity = await bot.get_me()
         if (identity.username or "").lower() != settings.telegram_bot_username.lower():
             raise BotSetupError("username_mismatch")

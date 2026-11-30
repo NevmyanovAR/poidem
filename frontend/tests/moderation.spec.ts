@@ -146,9 +146,9 @@ test('admin queue, scoped evidence, decision confirmation and seven viewport siz
   }
   await page.getByLabel('Причина решения', { exact: true }).fill('Проверенное нарушение')
   await page.getByRole('button', { name: 'Скрыть план', exact: true }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Скрыть нарушающий правила план?' })).toBeVisible()
   await page.getByRole('button', { name: 'Подтвердить скрытие', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('dialog.modal')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'История решений' })).toBeVisible()
   expect(decisions).toBe(1)
 })

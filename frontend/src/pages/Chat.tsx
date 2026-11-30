@@ -5,7 +5,7 @@ import { ArrowLeft, Send } from 'lucide-react'
 import { useAppData } from '../state/context'
 import { EmptyState } from '../components/ui'
 import { SafetyMenu } from '../components/SafetyMenu'
-import { matchPartner } from '../lib/recordActions'
+import { matchPartner, matchPartnerDeleted } from '../lib/recordActions'
 import type { ChatMessage, ChatState } from '../types'
 
 function mergeMessages(previous: ChatMessage[], next: ChatMessage[]) {
@@ -78,6 +78,7 @@ function ChatConversation({ id }: { id: string }) {
   return <section className="chat-page">
     <div className="chat-navigation"><Link className="back-link" to={fromMatch ? `/match/${id}` : backTo} state={{ returnTo: backTo }}><ArrowLeft size={16} />{fromMatch ? 'К вашему мэтчу' : backTo === '/chats' ? 'К чатам' : 'К моим планам'}</Link>{!fromMatch && <Link className="text-link" to={`/match/${id}`} state={{ returnTo: backTo }}>О встрече</Link>}</div>
     <div className="screen-heading"><h1>Ваша <em>переписка</em></h1>{state && <SafetyMenu personName={partner?.name ?? 'участника этой переписки'} context={{ target_type: 'chat', context_type: 'match', context_id: id }} allowBlock onBlocked={() => void refresh()} />}</div>
+    {currentMatch && matchPartnerDeleted(currentMatch) && <p className="small-note">Удалённый пользователь</p>}
     {state?.meetingCancelled && <p className="waiting-panel" role="status">Встреча отменена. Переписка сохранена</p>}
     {state?.archived && <p className="small-note">План в архиве. Ваша история сообщений сохранена</p>}
     {error && <div role="alert" className="field-error">{error} <button className="text-link" type="button" onClick={() => void refresh()}>Повторить загрузку</button></div>}

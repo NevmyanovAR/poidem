@@ -285,7 +285,7 @@ def test_past_plan_cannot_be_published_and_blocked_author_is_hidden(members, mig
     assert create(a, aa).status_code == 403
 
 
-def test_related_responses_prevent_changes_until_rules_are_approved(members, migration_engine):
+def test_related_responses_block_edit_but_allow_cancel(members, migration_engine):
     (a, aa), (_, ba) = members
     plan = publish(a, aa, create(a, aa).json()["plan"]).json()["plan"]
     with migration_engine.begin() as connection:
@@ -315,7 +315,7 @@ def test_related_responses_prevent_changes_until_rules_are_approved(members, mig
             json={"expected_version": plan["version"]},
             headers=headers(aa),
         ).status_code
-        == 409
+        == 200
     )
 
 

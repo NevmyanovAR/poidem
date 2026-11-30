@@ -14,6 +14,13 @@ CATEGORIES = {
     "unknown": "Причина неизвестна для старых записей",
 }
 REASONS = {
+    "moderation_access_revoked": "Подписка или полномочия модерации отозваны",
+    "moderation_digest_obsolete": "Сводка относится к другому дню",
+    "moderation_queue_empty": "Открытых задач больше нет",
+    "moderation_task_closed": "Срочное обращение уже рассмотрено",
+    "account_erased": "Аккаунт получателя удалён по его заявке",
+    "backup_restore": "Подавлено после восстановления копии; повторная доставка запрещена",
+    "meeting_changed": "Условия встречи изменились или договорённость отменена",
     "recipient_unavailable": "Аккаунт получателя недоступен",
     "bot_not_allowed": "Нет разрешённой привязки к личному чату бота",
     "notifications_disabled": "Уведомления отключены",
@@ -61,6 +68,15 @@ READ_ACTIONS = (
     "place_read",
 )
 KIND_LABELS = {
+    "backup_failure": "Ошибка резервного копирования",
+    "moderation_daily": "Ежедневная сводка модерации",
+    "moderation_urgent": "Срочное обращение модерации",
+    "pre_meeting_reminder": "Напоминание о встрече за 3 часа",
+    "meeting_cancelled": "Отмена договорённости",
+    "meeting_cannot_attend": "Предупреждение о невозможности прийти",
+    "meeting_proposed": "Предложение переноса",
+    "meeting_reschedule_accepted": "Перенос согласован",
+    "meeting_reschedule_rejected": "Перенос отклонён",
     "photo_verification_approved": "Фото подтверждено",
     "photo_verification_rejected": "Проверка фото отклонена",
     "response_received": "Новый отклик",

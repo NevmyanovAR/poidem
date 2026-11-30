@@ -1,0 +1,12 @@
+# journal-ssh private volume: save as config, UID 10001, chmod 600.
+Host poidem-journal
+  HostName BACKUP_STORAGE_HOST
+  User poidem-store
+  Port 22
+  IdentityFile /run/poidem/journal-ssh/upload_ed25519
+  UserKnownHostsFile /run/poidem/journal-ssh/known_hosts
+  StrictHostKeyChecking yes
+  IdentitiesOnly yes
+  BatchMode yes
+  RequestTTY no
+  ClearAllForwardings yes

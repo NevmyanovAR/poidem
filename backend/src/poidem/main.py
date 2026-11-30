@@ -19,8 +19,11 @@ from poidem.api.routers import (
     admin_dashboard,
     admin_management,
     connections,
+    erasure,
     feedback,
+    feedback_moderation,
     health,
+    meetings,
     photo_verification,
     places,
     plans,
@@ -44,6 +47,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = settings
         app.state.places = PlacesService(settings)
         app.state.photo_limiter = anyio.CapacityLimiter(2)
+        from poidem.services.erasure_recovery import runtime_guard
+
+        try:
+            await runtime_guard(app.state.database, settings)
+        except Exception:
+            await app.state.database.close()
+            raise RuntimeError("Проверь хранилище и сверку удалений до запуска API") from None
         cleanup = asyncio.create_task(cleanup_loop(app.state.database, settings))
         archiving = asyncio.create_task(archive_loop(app.state.database))
         try:
@@ -69,6 +79,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(reference_data.router)
     app.include_router(account.router)
+    app.include_router(erasure.router)
+    app.include_router(erasure.public_router)
     app.include_router(admin_dashboard.router)
     app.include_router(admin_management.router)
     app.include_router(admin_management.public_router)
@@ -76,7 +88,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(places.router)
     app.include_router(photo_verification.router)
     app.include_router(connections.router)
+    app.include_router(meetings.router)
     app.include_router(feedback.router)
+    app.include_router(feedback_moderation.router)
     app.include_router(activity.router)
     app.include_router(safety.router)
     # Последний добавленный middleware оборачивает остальные.

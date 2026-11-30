@@ -89,7 +89,7 @@ async def response_dto(session, actor, entry):
     plan = row[0] if row else await session.get(Plan, entry.plan_id)
     own = entry.plan_author_id == actor.user_id
     visible = row is not None and (own or plan.moderation_status in plans.VISIBLE_MODERATION)
-    if not own and entry.status == "rejected":
+    if not own and (entry.status == "rejected" or entry.terminal_reason == "withdrawn"):
         visible = False
     profile = None
     try:
@@ -123,6 +123,8 @@ async def response_dto(session, actor, entry):
 
 def response_display_status(entry, plan, at):
     """Только представление. Время не превращает принятие/отказ в другой результат."""
+    if entry.terminal_reason in ("withdrawn", "cancelled", "participant_erased"):
+        return entry.terminal_reason
     if entry.status != "waiting":
         return entry.status
     if plan and plan.publication_status == "cancelled":
@@ -311,6 +313,13 @@ async def decide(session, actor, response_id, payload):
             meeting_starts_at=plan.starts_at,
             meeting_time_zone=plan.time_zone,
             meeting_place=plan.place,
+            original_conditions={
+                "starts_at": plan.starts_at.isoformat(),
+                "time_zone": plan.time_zone,
+                "place": plan.place,
+                "place_name": plan.place_name,
+                "place_address": plan.place_address,
+            },
         )
         session.add(match)
         await session.flush()
@@ -398,7 +407,9 @@ async def match_dto(session, actor, entry):
             if plan.moderation_status in plans.VISIBLE_MODERATION
             else None
         )
-        participants.append(ParticipantDTO(role=role, profile=profile))
+        user = await session.get(User, user_id)
+        participants.append(ParticipantDTO(role=role, profile=profile,
+                                           deleted=bool(user and user.erased_at)))
     return MatchDTO(
         id=entry.id,
         plan_id=plan.id,

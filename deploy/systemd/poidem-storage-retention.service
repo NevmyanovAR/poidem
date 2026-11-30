@@ -1,0 +1,10 @@
+[Unit]
+Description=Poidem daily archive retention on independent storage ONLY
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /opt/poidem-storage/storage_retention.py --root /srv/poidem-storage/daily --execute
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true

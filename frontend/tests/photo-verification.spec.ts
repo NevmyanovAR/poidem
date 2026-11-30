@@ -12,7 +12,7 @@ async function setup(page: Page, options: { pending?: boolean; available?: boole
     const path = new URL(route.request().url()).pathname
     const json = (value: unknown, status = 200) => route.fulfill({ status, json: value })
     if (path === '/api/v1/admin/session' && options.admin) return json({ role: 'moderator', permissions: ['moderation'] })
-    if (path === '/api/v1/me/photo-verification') return json({ available: state.available, state: state.approved ? 'verified' : state.request?.submitted_at && state.request.state === 'pending' ? 'pending' : state.request?.state === 'rejected' ? 'rejected' : 'unverified', photo_verified: state.approved, consent_version: state.consentVersion, consent_text: 'Разрешённые синтетические данные только браузерного теста. Проверочный снимок удаляется по тестовой политике', retention: { pending_hours: 72, reviewed_hours: 0 }, request: state.request })
+    if (path === '/api/v1/me/photo-verification') return json({ photo_id: author, available: state.available, state: state.approved ? 'verified' : state.request?.submitted_at && state.request.state === 'pending' ? 'pending' : state.request?.state === 'rejected' ? 'rejected' : 'unverified', photo_verified: state.approved, consent_version: state.consentVersion, consent_text: 'Разрешённые синтетические данные только браузерного теста. Проверочный снимок удаляется по тестовой политике', retention: { pending_hours: 72, reviewed_hours: 0 }, request: state.request })
     if (path.endsWith('/photo-verification/challenge')) { state.request = state.request ?? entry(); return json(state.request) }
     if (path.endsWith('/selfie') && route.request().method() === 'POST') { state.uploads++; state.request = { ...state.request!, submitted_at: new Date().toISOString(), version: 2 }; return json(state.request) }
     if (path.endsWith('/withdraw')) { state.approved = false; state.request = { ...state.request!, state: 'cancelled', reason_code: 'consent_withdrawn', version: state.request!.version + 1 }; return json(state.request) }
@@ -37,7 +37,9 @@ async function launch(page: Page, path = '/settings/photo-verification') {
 test('voluntary photo verification handles unavailable collection and camera denial without gallery fallback', async ({ page }) => {
   const state = await setup(page, { available: false })
   await launch(page, '/settings')
-  await page.getByRole('link', { name: /Подтвердить фото/ }).click()
+  await expect(page.getByRole('link', { name: /Подтвердить фото/ })).toHaveCount(0)
+  await expect(page.locator('.settings-rows')).toContainText('Пока недоступно')
+  await launch(page)
   await expect(page.getByText('Подтверждение фото пока недоступно')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Открыть камеру' })).toHaveCount(0)
   state.available = true
@@ -158,7 +160,7 @@ test('moderator compares private snapshots with zoom and records rejection befor
   await launch(page, '/admin?section=moderation&tab=photos')
   await page.getByRole('button', { name: 'Открыть заявку' }).click()
   await page.getByRole('button', { name: 'Подтвердить фото', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Подтвердить фото', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Подтвердить фото?', exact: true }).getByRole('button', { name: 'Подтвердить фото', exact: true }).click()
   await expect.poll(() => state.decisions).toBe(2)
   await launch(page)
   await expect(page.getByRole('button', { name: 'Фото подтверждено', exact: true })).toBeVisible()

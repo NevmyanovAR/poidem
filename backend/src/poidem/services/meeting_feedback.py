@@ -8,6 +8,14 @@ from poidem.schemas.feedback import ExperienceDTO, MeetingResultDTO, OwnFeedback
 from poidem.security.session import lock_actor
 from poidem.services import plans, surveys
 
+REVIEW_CONSENT = "meeting-review-moderation-v1"
+REVIEW_NOTICE = "meeting-review-notice-v2"
+REVIEW_NOTICE_TEXT = "Отзывы не видны другим участникам"
+REVIEW_TEXT = (
+    "Оценку и комментарий не увидит другой участник. Они будут доступны модераторам "
+    "для рассмотрения обращений и контроля качества приложения"
+)
+
 
 def result_from(answers):
     completed = {
@@ -125,6 +133,8 @@ async def status_for(session, match, actor_id):
             comment=own.comment,
             submitted=own.completion_state == "submitted",
             updated_at=own.updated_at,
+            legacy_private=own.legacy_private,
+            moderation_consent_version=own.moderation_consent_version,
         )
         if own
         else None,
@@ -146,6 +156,13 @@ async def submit(session, actor, match_id, payload):
 
     await lock_actor(session, actor)
     match = await match_record(session, actor, match_id)
+    await session.scalar(
+        select(Plan)
+        .where(Plan.id == match.plan_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    await session.refresh(match)
     # Тот же замок используется callback бота: оба участника и оба транспорта
     # последовательно изменяют прежний опрос, а не создают независимые ответы.
     survey = await session.scalar(
@@ -159,6 +176,26 @@ async def submit(session, actor, match_id, payload):
     if row is None:
         row = FeedbackAnswer(survey_id=survey.id, participant_side=side)
         session.add(row)
+    if payload.rating is not None and not row.legacy_private:
+        version = (
+            REVIEW_NOTICE
+            if payload.review_notice_version == REVIEW_NOTICE
+            else REVIEW_CONSENT
+            if payload.moderation_consent_accepted
+            and payload.moderation_consent_version == REVIEW_CONSENT
+            else None
+        )
+        if version is None:
+            raise AppError(
+                422,
+                "FEEDBACK_CONSENT_REQUIRED",
+                "Обнови приложение, чтобы увидеть условия доступа к отзыву",
+            )
+        # Historical column names are retained; v2 records notice, not checkbox consent.
+        row.moderation_consent_version = version
+        row.moderation_consented_at = plans.now()
+    elif not row.legacy_private:
+        row.moderation_consent_version = row.moderation_consented_at = None
     if (row.met, row.rating, row.comment, row.completion_state) != (
         payload.met,
         payload.rating,
@@ -168,6 +205,7 @@ async def submit(session, actor, match_id, payload):
         row.met, row.rating, row.comment = payload.met, payload.rating, payload.comment
         row.completion_state = "submitted"
         row.submitted_at = row.updated_at = plans.now()
+        row.review_version = (row.review_version or 1) + 1
     recipient = await session.get(SurveyRecipient, (survey.id, side))
     recipient.comment_prompt_message_id = None
     survey.state = "available"

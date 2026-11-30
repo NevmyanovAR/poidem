@@ -1,13 +1,10 @@
 import uuid
 
-from sqlalchemy import delete, or_, select, text
+from sqlalchemy import delete, func, or_, select
 
 from poidem.api.errors import AppError
 from poidem.db.base import Base
 from poidem.db.models import (
-    AnalyticsEvent,
-    AuthSession,
-    BotBinding,
     GenderOption,
     Interest,
     ModerationCase,
@@ -15,11 +12,9 @@ from poidem.db.models import (
     PreferenceOption,
     Profile,
     ProfileInterest,
-    RateLimitWindow,
-    User,
 )
 from poidem.schemas.profile import OwnProfileDTO, PhotoDTO, ProfileWrite
-from poidem.security.session import digest, lock_actor
+from poidem.security.session import lock_actor
 from poidem.services import photo_verification
 from poidem.services.media import queue_deletions
 
@@ -123,30 +118,7 @@ async def save_profile(session, actor, payload: ProfileWrite) -> tuple[OwnProfil
     return result, keys
 
 
-async def delete_account(session, actor) -> list[str]:
-    from poidem.services.admin_permissions import team_lock
-
-    await team_lock(session)
-    await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": actor.telegram_id})
-    user = await lock_actor(session, actor, active=False)
-    if user.role_code == "owner":
-        raise AppError(
-            409,
-            "OWNER_ACCOUNT",
-            "Перед удалением аккаунта передай права владельца и отзови собственную роль",
-        )
-    photos = (await session.scalars(select(Photo).where(Photo.owner_id == user.id))).all()
-    from poidem.db.models import NotificationJob
-
-    await session.execute(
-        delete(NotificationJob).where(
-            NotificationJob.recipient_id == user.id,
-            NotificationJob.kind.in_(
-                ("photo_verification_approved", "photo_verification_rejected")
-            ),
-        )
-    )
-    # До определения судьбы совместных записей нельзя удалять чужую историю.
+async def deletion_obstacles(session, user, photos):
     handled = {
         "users",
         "profiles",
@@ -158,6 +130,7 @@ async def delete_account(session, actor) -> list[str]:
         "public_places",
         "photo_verifications",
     }
+    result = []
     for table in Base.metadata.tables.values():
         if table.name in handled:
             continue
@@ -166,68 +139,22 @@ async def delete_account(session, actor) -> list[str]:
             for fk in table.foreign_keys
             if fk.column.table.name == "users" and fk.ondelete != "SET NULL"
         ]
-        if (
-            columns
-            and await session.scalar(
-                select(table).where(or_(*(column == user.id for column in columns))).limit(1)
+        if not columns:
+            continue
+        condition = or_(*(column == user.id for column in columns))
+        if table.name == "notification_jobs":
+            condition &= table.c.kind.not_in(
+                ("photo_verification_approved", "photo_verification_rejected")
             )
-            is not None
-        ):
-            raise AppError(
-                409,
-                "ACCOUNT_HAS_RELATED_DATA",
-                "Удаление связанных планов и записей требует отдельного порядка. "
-                "Обратись к администратору",
-            )
+        count = await session.scalar(select(func.count()).select_from(table).where(condition))
+        if count:
+            result.append({"kind": table.name, "count": count})
     targets = [ModerationCase.profile_user_id == user.id]
     if photos:
         targets.append(ModerationCase.photo_id.in_([photo.id for photo in photos]))
-    if await session.scalar(select(ModerationCase.id).where(or_(*targets)).limit(1)) is not None:
-        raise AppError(
-            409, "ACCOUNT_HAS_RELATED_DATA", "Удаление записей модерации требует отдельного порядка"
-        )
-    from poidem.db.models import PhotoVerification
-    from poidem.services.photo_verification import clear_materials
-
-    verifications = (
-        await session.scalars(
-            select(PhotoVerification).where(PhotoVerification.user_id == user.id).with_for_update()
-        )
-    ).all()
-    verification_keys = [
-        key for entry in verifications for key in (entry.primary_key, entry.selfie_key) if key
-    ]
-    for verification in verifications:
-        await clear_materials(session, verification)
-    keys = [photo.storage_key for photo in photos] + verification_keys
-    await queue_deletions(session, keys)
-    await session.execute(delete(ProfileInterest).where(ProfileInterest.user_id == user.id))
-    await session.execute(delete(Profile).where(Profile.user_id == user.id))
-    await session.execute(delete(Photo).where(Photo.owner_id == user.id))
-    await session.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
-    await session.execute(
-        delete(BotBinding).where(
-            or_(BotBinding.user_id == user.id, BotBinding.telegram_user_id == actor.telegram_id)
-        )
+    cases = await session.scalar(
+        select(func.count()).select_from(ModerationCase).where(or_(*targets))
     )
-    await session.execute(
-        delete(AnalyticsEvent).where(
-            or_(AnalyticsEvent.actor_id == user.id, AnalyticsEvent.entity_id == user.id)
-        )
-    )
-    await session.execute(
-        delete(RateLimitWindow).where(
-            RateLimitWindow.key_hash.in_(
-                [
-                    digest(f"login:{actor.telegram_id}"),
-                    digest(f"photo:{user.id}"),
-                    digest(f"verification-photo:{user.id}"),
-                    digest(f"places:search:{user.id}"),
-                    digest(f"places:resolve:{user.id}"),
-                ]
-            )
-        )
-    )
-    await session.execute(delete(User).where(User.id == user.id))
-    await session.commit()
-    return keys
+    if cases:
+        result.append({"kind": "moderation_context", "count": cases})
+    return result

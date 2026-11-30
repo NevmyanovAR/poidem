@@ -1,10 +1,13 @@
 import type { VerificationState, VerificationRequest, VerificationDetail, VerificationPage } from './verification'
+import type { MeetingManagement, ProposalInput } from './meetings'
+import type { ReviewDetail, ReviewPage } from './reviews'
+import type { ErasureRequest, ErasureListItem, ErasureDetail, RetainedProfile } from './erasure'
 import type { CheckedPlace, PlaceSelection, PlaceSearchResult } from '../types'
 import type { CataloguePlace, CataloguePage, PlaceFields } from './places'
 import { CATEGORY_CODES, INTEREST_CODES } from '../data/catalogs'
 import type { Plan, PlanInput, Profile, PublishedPlan, PlanResponse, PublicProfile, PairMatch, ResponseCapacity, MatchContact, ActivityPage, ActivityItem, ChatMessage, ChatState, MessagePage, ResponsePage } from '../types'
 import type { CreationQuota } from '../lib/planRules'
-import type { BlockedUser, ReportDetail, ReportReason, SafetyContext, SafetyReport, SafetyTarget } from './safety'
+import type { AccountDeletionPreview, BlockedUser, ReportDetail, ReportReason, SafetyContext, SafetyReport, SafetyTarget } from './safety'
 import type { Experience, FeedbackInput, SurveyState } from './feedback'
 import type { DialogPage, NavigationSummary } from '../types'
 import type { AdminPeriod, AnalyticsReport, AdminPage, AdminUser, AdminPlan, AdminSystem } from './admin'
@@ -40,12 +43,12 @@ interface ResponseDTO {
   archived?: boolean
   display_status: PlanResponse['displayStatus']; decided_at?: string | null
   viewer_role: PlanResponse['viewerRole']
-  history_context?: { plan_title: string; author_name: string; responder_name: string; responder_age: number; captured_at: string; source: 'response' | 'legacy' } | null
+  history_context?: { plan_title: string; author_name: string; responder_name: string; responder_age: number | null; captured_at: string; source: 'response' | 'legacy' } | null
   match?: MatchDTO | null
 }
 interface MatchDTO {
   id: string; plan_id: string; title: string; image: string; starts_at: string; time_zone: string
-  place: string; place_check_status?: Plan['placeCheckStatus']; created_at: string; participants: { role: 'author' | 'responder'; profile: PublicProfileDTO | null }[]
+  place: string; place_check_status?: Plan['placeCheckStatus']; created_at: string; participants: { role: 'author' | 'responder'; profile: PublicProfileDTO | null; deleted?: boolean }[]
   unread_count?: number; archived?: boolean; meeting_cancelled?: boolean
   viewer_role: PairMatch['viewerRole']
 }
@@ -102,6 +105,24 @@ const configured = import.meta.env.VITE_API_BASE_URL?.trim()
 const base = configured || (import.meta.env.DEV ? '/api/v1' : '')
 
 export class ApiClient {
+  moderationNotificationSettings(): Promise<{ enabled: boolean; version: number; bot_ready: boolean; bot_notifications_enabled: boolean }> { return this.request('/admin/notification-settings') }
+  setModerationNotificationSettings(enabled: boolean, expected_version: number): Promise<{ enabled: boolean; version: number; bot_ready: boolean; bot_notifications_enabled: boolean }> { return this.request('/admin/notification-settings', { method: 'PUT', body: JSON.stringify({ enabled, expected_version }) }) }
+  erasureRequest(): Promise<{ request: ErasureRequest | null }> { return this.request('/me/deletion-request') }
+  createErasure(): Promise<{ request: ErasureRequest }> { return this.request('/me/deletion-request', { method: 'POST', body: JSON.stringify({ confirmed: true }) }) }
+  erasureOwnAction(value: ErasureRequest, action: 'withdraw' | 'reply', reason = ''): Promise<{ request: ErasureRequest }> { return this.request(`/me/deletion-request/${value.id}/action`, { method: 'POST', body: JSON.stringify({ action, expected_version: value.version, reason }) }) }
+  erasureStatus(token: string): Promise<{ request: ErasureRequest }> { return this.request('/account-deletion/status', { method: 'POST', body: JSON.stringify({ token }) }) }
+  erasureQueue(state = '', offset = 0): Promise<{ items: ErasureListItem[]; next_offset: number | null; total: number }> { return this.request(`/admin/erasure-requests?${new URLSearchParams({ ...(state ? { state } : {}), offset: String(offset) })}`) }
+  erasureDetail(id: string): Promise<ErasureDetail> { return this.request(`/admin/erasure-requests/${id}`) }
+  erasureDecision(value: ErasureDetail, action: 'review' | 'clarify' | 'escalate' | 'execute', reason = ''): Promise<ErasureDetail | ErasureRequest> { return this.request(`/admin/erasure-requests/${value.id}/action`, { method: 'POST', body: JSON.stringify({ action, expected_version: value.version, reason, ...(action === 'execute' ? { confirm_user_id: value.user_id } : {}) }) }) }
+  retainedProfile(id: string): Promise<RetainedProfile> { return this.request(`/admin/erasure-requests/${id}/retained-profile`) }
+  meetingReviews(filters: Record<string, string>, offset = 0): Promise<ReviewPage> { const query = new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), offset: String(offset) }); return this.request(`/admin/meeting-reviews?${query}`) }
+  meetingReview(surveyId: string, side: string): Promise<ReviewDetail> { return this.request(`/admin/meeting-reviews/${encodeURIComponent(surveyId)}/${encodeURIComponent(side)}`) }
+  meetingReviewNote(value: ReviewDetail, attention: boolean, note: string): Promise<ReviewDetail> { return this.track(() => this.request(`/admin/meeting-reviews/${encodeURIComponent(value.survey_id)}/${value.side}/note`, { method: 'POST', body: JSON.stringify({ expected_version: value.version, attention, note: note.trim() }) })) }
+  meetingDetails(id: string, cursor?: string): Promise<MeetingManagement> { return this.request(`/matches/${encodeURIComponent(id)}/meeting${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`) }
+  meetingCommand(id: string, action: 'cancel' | 'cannot-attend', expected_version: number, reason?: string): Promise<MeetingManagement> { return this.track(() => this.request(`/matches/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: JSON.stringify({ expected_version, reason }) })) }
+  proposeMeeting(id: string, fields: ProposalInput): Promise<MeetingManagement> { return this.track(() => this.request(`/matches/${encodeURIComponent(id)}/proposals`, { method: 'POST', body: JSON.stringify(fields) })) }
+  decideMeeting(id: string, proposalId: string, expected_version: number, decision: 'accept' | 'decline'): Promise<MeetingManagement> { return this.track(() => this.request(`/matches/${encodeURIComponent(id)}/proposals/${encodeURIComponent(proposalId)}/decision`, { method: 'POST', body: JSON.stringify({ expected_version, decision }) })) }
+  withdrawResponse(id: string, expected_version: number): Promise<unknown> { return this.track(() => this.request(`/responses/${encodeURIComponent(id)}/withdraw`, { method: 'POST', body: JSON.stringify({ expected_version }) })) }
   verificationStatus(): Promise<VerificationState> { return this.request('/me/photo-verification') }
   verificationChallenge(version: string): Promise<VerificationRequest> { return this.track(() => this.request('/me/photo-verification/challenge', { method: 'POST', body: JSON.stringify({ consent_version: version, consent_accepted: true }) })) }
   verificationSubmit(id: string, file: File): Promise<VerificationRequest> { const body = new FormData(); body.append('file', file); return this.track(() => this.request(`/me/photo-verification/${encodeURIComponent(id)}/selfie`, { method: 'POST', body })) }
@@ -150,6 +171,7 @@ export class ApiClient {
   }
   unblock(id: string): Promise<void> { return this.track(() => this.request(`/me/blocks/${encodeURIComponent(id)}`, { method: 'DELETE' })) }
   adminSession(): Promise<AdminAccess> { return this.request('/admin/session') }
+  deletionPreview(): Promise<AccountDeletionPreview> { return this.request('/me/deletion-preview') }
   adminReports(state: string, target: string, cursor?: string, filters: { reason?: string; user?: string; plan?: string } = {}): Promise<{ items: SafetyReport[]; next_cursor: string | null }> {
     const params = new URLSearchParams()
     if (state) params.set('state', state)
@@ -195,7 +217,7 @@ export class ApiClient {
       timeZone: value.time_zone, place: value.place, placeCheckStatus: value.place_check_status, createdAt: value.created_at,
       unreadCount: value.unread_count ?? 0, archived: value.archived ?? false, meetingCancelled: value.meeting_cancelled ?? false,
       viewerRole: value.viewer_role,
-      participants: value.participants.map(p => ({ role: p.role, profile: this.publicProfile(p.profile) })) }
+      participants: value.participants.map(p => ({ role: p.role, profile: this.publicProfile(p.profile), deleted: p.deleted ?? false })) }
   }
 
   async activity(scope: 'active' | 'archive', includeHidden: boolean, cursor?: string, planId?: string, view: 'all' | 'own' = 'all'): Promise<ActivityPage> {

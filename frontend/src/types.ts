@@ -1,6 +1,6 @@
 export type Gender = 'woman' | 'man' | 'other'
 export type Preference = 'women' | 'men' | 'any'
-export type Category = 'Все планы' | 'Искусство' | 'Кофе и еда' | 'Прогулки' | 'Впечатления'
+export type Category = 'Все планы' | 'Искусство' | 'Кофе и еда' | 'Прогулки' | 'Впечатления' | 'Спорт'
 
 // A verified state may only come from an authenticated backend response.
 export type AuthorizationState =
@@ -79,19 +79,19 @@ export interface PublicProfile {
 export interface PlanResponse {
   id: string; planId: string; plan: PublishedPlan | null
   status: 'waiting' | 'accepted' | 'rejected' | 'closed'
-  displayStatus: 'waiting' | 'accepted' | 'rejected' | 'closed' | 'expired' | 'cancelled' | 'unavailable'
+  displayStatus: 'waiting' | 'accepted' | 'rejected' | 'closed' | 'expired' | 'cancelled' | 'unavailable' | 'withdrawn' | 'participant_erased'
   decidedAt: string | null
   version: number; createdAt: string; profile: PublicProfile | null; matchId: string | null
   archived?: boolean
   viewerRole: 'author' | 'responder'
-  historyContext: { planTitle: string; authorName: string; responderName: string; responderAge: number; capturedAt: string; source: 'response' | 'legacy' } | null
+  historyContext: { planTitle: string; authorName: string; responderName: string; responderAge: number | null; capturedAt: string; source: 'response' | 'legacy' } | null
   match: PairMatch | null
 }
 export interface ResponsePage { items: PlanResponse[]; nextCursor: string | null }
 export interface PairMatch {
   id: string; planId: string; title: string; image: string; startsAt: string
   timeZone: string; place: string; placeCheckStatus?: Plan['placeCheckStatus']; createdAt: string
-  participants: { role: 'author' | 'responder'; profile: PublicProfile | null }[]
+  participants: { role: 'author' | 'responder'; profile: PublicProfile | null; deleted?: boolean }[]
   unreadCount: number; archived: boolean; meetingCancelled: boolean
   viewerRole: 'author' | 'responder'
 }

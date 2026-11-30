@@ -46,6 +46,7 @@ async def require_session(
                 AuthSession.token_hash == digest(token),
                 AuthSession.revoked_at.is_(None),
                 AuthSession.expires_at > datetime.now(UTC),
+                User.erased_at.is_(None),
             )
         )
     ).first()

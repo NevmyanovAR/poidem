@@ -28,6 +28,7 @@ from poidem.db.models import (
     NotificationJob,
     Plan,
     PlanResponse,
+    Survey,
     SurveyRecipient,
     User,
 )
@@ -93,6 +94,12 @@ async def payload(session, entry, binding, settings, diagnostic=None):
             diagnostic["reason"] = code
         return None
 
+    if entry.kind in ("moderation_daily", "moderation_urgent", "backup_failure"):
+        from poidem.services.moderation_notifications import delivery
+
+        result, reason = await delivery(session, entry, settings)
+        return result if result else skip(reason)
+
     if entry.kind.startswith("photo_verification_"):
         from poidem.bot_ui import short_text, text_message
         from poidem.db.models import PhotoVerification, Profile
@@ -141,6 +148,68 @@ async def payload(session, entry, binding, settings, diagnostic=None):
             settings,
             "settings/photo-verification",
             "Посмотреть результат" if check.state == "approved" else "Переснять фото",
+        )
+    if entry.kind == "pre_meeting_reminder":
+        from poidem.services.meeting_reminders import delivery
+
+        if entry.entity_ref.get("transport_started"):
+            return skip("telegram_ambiguous")
+        result = await delivery(session, entry, settings)
+        return result if result else skip("meeting_changed")
+    if entry.kind.startswith("meeting_"):
+        from poidem.bot_ui import text_message
+        from poidem.db.models import MeetingEvent
+
+        event = await session.get(MeetingEvent, uuid.UUID(entry.entity_ref["event_id"]))
+        if not event:
+            return skip("content_unavailable")
+        plan = await session.get(Plan, event.plan_id)
+        match = await session.get(Match, event.match_id) if event.match_id else None
+        if not plan or event.actor_id == entry.recipient_id:
+            return skip("content_unavailable")
+        if match:
+            if entry.recipient_id not in (match.author_id, match.responder_id):
+                return skip("content_unavailable")
+        elif not await session.scalar(
+            select(PlanResponse.id).where(
+                PlanResponse.plan_id == plan.id, PlanResponse.responder_id == entry.recipient_id
+            )
+        ):
+            return skip("content_unavailable")
+        if await safety.blocked(session, event.actor_id, entry.recipient_id):
+            return skip("pair_blocked")
+        if event.kind != "cancelled" and plan.publication_status == "cancelled":
+            return skip("meeting_changed")
+        if event.kind == "proposed":
+            from poidem.db.models import MeetingProposal
+
+            proposal = await session.get(MeetingProposal, uuid.UUID(event.details["proposal_id"]))
+            if not proposal or proposal.state != "pending" or proposal.expires_at <= plans.now():
+                return skip("meeting_changed")
+        if event.kind == "reschedule_accepted" and match:
+            from datetime import datetime
+
+            proposed = event.details.get("proposed", {})
+            if (
+                proposed.get("place") != match.meeting_place
+                or datetime.fromisoformat(proposed["starts_at"]) != match.meeting_starts_at
+            ):
+                return skip("meeting_changed")
+        titles = {
+            "cancelled": "Встреча отменена",
+            "cannot_attend": "Участник не сможет прийти",
+            "proposed": "Предложен перенос встречи",
+            "reschedule_accepted": "Перенос согласован",
+            "reschedule_rejected": "Перенос не принят",
+        }
+        title = titles.get(event.kind)
+        if not title:
+            return skip("content_unavailable")
+        if event.kind == "cancelled" and event.details.get("kind") == "late":
+            title = "Встреча отменена незадолго до начала"
+        route = f"match/{match.id}" if match else f"plans?tab=archive&plan={plan.id}"
+        return text_message(title, f"План «{plan.title}»"), open_app(
+            settings, route, "Посмотреть подробности"
         )
     if entry.kind == "post_meeting_survey":
         result = await surveys.delivery(session, entry, settings)
@@ -212,6 +281,8 @@ async def payload(session, entry, binding, settings, diagnostic=None):
             settings, f"plans?tab=incoming&plan={plan.id}", "Посмотреть отклик"
         )
     if entry.kind == "response_accepted":
+        if plan.publication_status == "cancelled":
+            return skip("meeting_changed")
         match = await session.scalar(select(Match).where(Match.response_id == response.id))
         if not match:
             return skip("content_unavailable")
@@ -333,9 +404,28 @@ class NotificationWorker:
                 return True
             async with self.database.sessions() as session:
                 job = await session.get(NotificationJob, lease.identity)
+                if job and job.kind in ("moderation_daily", "moderation_urgent", "backup_failure"):
+                    from poidem.services.admin_permissions import team_lock
+
+                    # Same lock as role changes, subscriptions and account erasure.
+                    await team_lock(session)
+                    return await self.deliver(lease)
                 pair = None
                 try:
-                    if job and job.kind == "chat_message":
+                    if job and job.kind.startswith("meeting_"):
+                        from poidem.db.models import MeetingEvent
+
+                        event = await session.get(
+                            MeetingEvent, uuid.UUID(job.entity_ref["event_id"])
+                        )
+                        if event:
+                            pair = (event.actor_id, job.recipient_id)
+                    elif job and job.kind == "post_meeting_survey":
+                        survey = await session.get(Survey, uuid.UUID(job.entity_ref["survey_id"]))
+                        match = await session.get(Match, survey.match_id) if survey else None
+                        if match:
+                            pair = (match.author_id, match.responder_id)
+                    elif job and job.kind in ("chat_message", "pre_meeting_reminder"):
                         match = await session.get(Match, uuid.UUID(job.entity_ref["match_id"]))
                         if match:
                             pair = (match.author_id, match.responder_id)
@@ -358,15 +448,53 @@ class NotificationWorker:
                     return await self.deliver(lease)
             return await self.deliver(lease)
 
+    async def reminder_attempt(self, lease, *, reset=False):
+        async with self.database.sessions() as session:
+            entry = await session.scalar(
+                select(NotificationJob)
+                .where(
+                    NotificationJob.id == lease.identity,
+                    NotificationJob.state == "leased",
+                    NotificationJob.lease_owner == lease.owner,
+                )
+                .with_for_update()
+            )
+            if not entry:
+                return False, False
+            if entry.kind not in (
+                "pre_meeting_reminder",
+                "moderation_daily",
+                "moderation_urgent",
+                "backup_failure",
+            ):
+                return True, False
+            if not reset and entry.entity_ref.get("transport_started"):
+                return False, True
+            entry.entity_ref = {**entry.entity_ref, "transport_started": not reset}
+            await session.commit()
+            return True, True
+
     async def deliver(self, lease):
+        reminder = False
         try:
             result, code, deferred = await self.prepare(lease)
             if not result:
                 await self.finish(
-                    lease, "retry" if deferred else "suppressed", code, retry_at=deferred
+                    lease,
+                    "failed"
+                    if code == "telegram_ambiguous"
+                    else "retry"
+                    if deferred
+                    else "suppressed",
+                    code,
+                    retry_at=deferred,
                 )
                 return True
             chat_id, text, markup = result
+            allowed, reminder = await self.reminder_attempt(lease)
+            if not allowed:
+                await self.finish(lease, "failed", "telegram_ambiguous")
+                return True
             async with asyncio.timeout(self.settings.telegram_request_timeout_seconds):
                 message = await self.bot.send_message(
                     chat_id=chat_id,
@@ -379,20 +507,30 @@ class NotificationWorker:
         except TelegramForbiddenError:
             await self.finish(lease, "suppressed", "telegram_forbidden")
         except TelegramRetryAfter as error:
+            if reminder:
+                await self.reminder_attempt(lease, reset=True)
             self.pause_until = plans.now() + timedelta(seconds=max(1, error.retry_after))
             await self.finish(lease, "retry", "telegram_rate_limited", retry_at=self.pause_until)
         except TelegramUnauthorizedError:
+            if reminder:
+                await self.reminder_attempt(lease, reset=True)
             await self.finish(
                 lease, "retry", "telegram_unauthorized", retry_at=plans.now() + timedelta(minutes=5)
             )
             raise RuntimeError("Токен бота отклонён Telegram") from None
         except (TelegramBadRequest, TelegramAPIError) as error:
             if isinstance(error, (TelegramNetworkError, TelegramServerError)):
-                await self.retry(lease, "telegram_temporary")
+                if reminder:
+                    await self.finish(lease, "failed", "telegram_ambiguous")
+                else:
+                    await self.retry(lease, "telegram_temporary")
             else:
                 await self.finish(lease, "failed", "telegram_request_invalid")
         except (TimeoutError, OSError):
-            await self.retry(lease, "telegram_ambiguous")
+            if reminder:
+                await self.finish(lease, "failed", "telegram_ambiguous")
+            else:
+                await self.retry(lease, "telegram_ambiguous")
         except Exception:
             # CancelledError здесь не перехватывается: просроченная lease восстановится.
             await self.retry(lease, "delivery_processing_unavailable")
@@ -412,8 +550,15 @@ class NotificationWorker:
         from poidem.services.bot_health import beat
 
         last_beat = 0.0
+        last_moderation = 0.0
         while True:
             try:
+                if monotonic() - last_moderation >= 30:
+                    from poidem.services.moderation_notifications import schedule
+
+                    async with self.database.sessions() as session:
+                        await schedule(session, self.settings)
+                    last_moderation = monotonic()
                 worked = await self.run_once()
                 if monotonic() - last_beat >= 10:
                     await beat(self.database, "worker")

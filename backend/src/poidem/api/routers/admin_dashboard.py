@@ -3,6 +3,7 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from poidem.api.routers.account import Authenticated, Session, WriteActor
@@ -27,6 +28,28 @@ def request_id(request):
         return uuid.UUID(str(request.state.request_id))
     except (ValueError, AttributeError):
         return uuid.uuid4()
+
+
+class ModerationSubscription(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+    expected_version: StrictInt
+
+
+@router.get("/admin/notification-settings")
+async def notification_settings(actor: Authenticated, session: Session):
+    from poidem.services.moderation_notifications import preference
+
+    return await preference(session, actor)
+
+
+@router.put("/admin/notification-settings")
+async def notification_settings_write(
+    payload: ModerationSubscription, actor: WriteActor, session: Session, request: Request
+):
+    from poidem.services.moderation_notifications import set_preference
+
+    return await set_preference(session, actor, payload, request_id(request))
 
 
 async def snapshot(request, actor, period):

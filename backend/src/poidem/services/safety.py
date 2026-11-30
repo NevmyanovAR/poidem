@@ -19,6 +19,7 @@ from poidem.db.models import (
     PlanResponse,
     Profile,
     Report,
+    User,
     UserRestriction,
 )
 from poidem.security.session import lock_actor
@@ -222,6 +223,10 @@ async def submit_report(session, actor, payload):
         comment=payload.comment,
     )
     session.add(entry)
+    await session.flush()
+    from poidem.services.moderation_notifications import urgent
+
+    await urgent(session, entry)
     await session.commit()
     return report_dto(entry), True
 
@@ -316,6 +321,7 @@ def blocked_display_code(user_id):
 
 async def block_presentation(session, actor, restriction, name):
     target = restriction.user_id
+    target_user = await session.get(User, target)
     result = {
         "id": restriction.id,
         "name": name or "Участник",
@@ -370,6 +376,8 @@ async def block_presentation(session, actor, restriction, name):
                 raise
     # Без общей истории исходный план блокировки не записывался: не выдумываем
     # связь и не обходим запрет публичных фото через список настроек.
+    if target_user and target_user.erased_at:
+        result.update(name="Удалённый пользователь", age=None, photo_url=None)
     return result
 
 
@@ -489,8 +497,24 @@ async def report_meeting_review(session, entry):
         match.responder_id,
     }:
         return None
+    from poidem.db.models import MeetingEvent
+
+    events = (
+        await session.scalars(
+            select(MeetingEvent)
+            .where(
+                MeetingEvent.match_id == match.id,
+                MeetingEvent.kind.in_(("cancelled", "cannot_attend")),
+            )
+            .order_by(MeetingEvent.created_at.desc())
+            .limit(20)
+        )
+    ).all()
     return {
         "match_id": str(match.id),
+        "events": [
+            {"kind": e.kind, "created_at": e.created_at, "details": e.details} for e in events
+        ],
         "current": (await meeting_feedback.review(session, match)).model_dump(),
         "at_report": context.get("at_report") if isinstance(context, dict) else None,
     }

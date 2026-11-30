@@ -312,7 +312,8 @@ def test_unknown_owner_bad_mime_unauthorized_csrf_and_self_review(ready, migrati
     assert b.get("/api/v1/me/photo-verification").status_code == 401
 
 
-def test_account_deletion_clears_verification_materials(ready, migration_engine):
+def test_account_deletion_clears_verification_materials(ready, migration_engine, clients):
+    from test_accounts import moderated_delete
     (a, aa), (b, ba) = ready
     entry = sent(ready)
     role(migration_engine, ba)
@@ -321,7 +322,7 @@ def test_account_deletion_clears_verification_materials(ready, migration_engine)
         keys = connection.execute(
             select(PhotoVerification.primary_key, PhotoVerification.selfie_key)
         ).one()
-    deleted = a.delete("/api/v1/me", headers=headers(aa))
+    deleted = moderated_delete(clients, migration_engine, a, aa)
     assert deleted.status_code == 200, deleted.text
     assert all(not media.media_path(a.app.state.settings, key).exists() for key in keys)
     with migration_engine.connect() as connection:

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -29,17 +30,26 @@ class User(IdentityMixin, CreatedMixin, Base):
         UniqueConstraint("id", "telegram_user_id", name="uq_users_id_telegram_user_id"),
         CheckConstraint("telegram_user_id > 0", name="telegram_id_positive"),
         CheckConstraint("version > 0", name="version_positive"),
+        CheckConstraint(
+            "(erased_at IS NULL AND telegram_user_id IS NOT NULL) OR "
+            "(erased_at IS NOT NULL AND telegram_user_id IS NULL "
+            "AND private_username IS NULL AND account_status = 'erased')",
+            name="erasure_identity",
+        ),
     )
-    telegram_user_id: Mapped[int] = mapped_column(BigInteger)
+    telegram_user_id: Mapped[int | None] = mapped_column(BigInteger)
+    erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     private_username: Mapped[str | None] = mapped_column(Text)
     account_status: Mapped[str] = mapped_column(
-        state_type("account_status", "active", "blocked"), server_default="active"
+        state_type("account_status", "active", "blocked", "erased"), server_default="active"
     )
     role_code: Mapped[str] = mapped_column(
         state_type("role_code", "user", "analyst", "moderator", "admin", "owner"),
         server_default="user",
     )
     version: Mapped[int] = mapped_column(server_default="1")
+    moderation_notifications_enabled: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    moderation_notifications_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     profile: Mapped["Profile | None"] = relationship(viewonly=True, lazy="raise")
     plans: Mapped[list["Plan"]] = relationship(
         viewonly=True, lazy="raise", foreign_keys="Plan.author_id"

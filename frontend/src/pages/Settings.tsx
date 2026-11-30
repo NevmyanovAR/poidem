@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Bell, ChevronRight, Shield, ShieldCheck, Trash2, UserRound } from 'lucide-react'
+import { Link, Outlet, useLocation } from 'react-router-dom'
+import { ArrowLeft, Bell, ChevronRight, Shield, ShieldCheck, UserRound } from 'lucide-react'
 import { ApiError } from '../api/client'
 import type { BlockedUser } from '../api/safety'
 import { Modal } from '../components/ui'
 import { useAppData } from '../state/context'
 import { ProfilePage } from './Profile'
+import { VerificationSuggestion } from '../components/VerificationSuggestion'
+import { DeletionRequestPanel } from '../components/DeletionRequestPanel'
 
 // Черновик, выбранный File, ошибки и шаг живут только в прежнем компоненте формы.
 // Переходы в настройки/блокировки/admin не размонтируют его и не пишут в хранилище.
@@ -19,14 +21,13 @@ export function ProfileSettingsFrame() {
 export function SettingsPage() {
   const { authorization } = useAppData()
   const identity = authorization.status === 'verified' ? authorization.userId : authorization.status
-  return <SettingsContent key={identity} />
+  return <section className="settings-page"><SettingsContent key={identity} /><DeletionRequestPanel /></section>
 }
 
 function SettingsContent() {
-  const { authorization, safety, deleteAccount, busy, toast } = useAppData()
-  const navigate = useNavigate()
+  const { authorization, safety } = useAppData()
   const [role, setRole] = useState<'checking' | 'admin' | 'user' | 'error'>('checking')
-  const [retry, setRetry] = useState(0), [showDelete, setShowDelete] = useState(false), [deleteFailed, setDeleteFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
   const userId = authorization.status === 'verified' ? authorization.userId : ''
   useEffect(() => {
     if (!userId) return
@@ -42,19 +43,19 @@ function SettingsContent() {
   }, [userId, safety, retry])
   const bot = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'ShallWeGoo_bot'
   const notificationUrl = `https://t.me/${bot}?start=notifications`
-  return <section className="settings-page">
+  return <>
     <Link className="back-link" to="/profile"><ArrowLeft size={16} />К анкете</Link><h1>Настройки</h1>
     <div className="settings-rows">
-      <Link className="settings-row" to="/settings/photo-verification"><ShieldCheck size={21} /><span><strong>Подтвердить фото</strong><small>Добровольная сверка фотографий</small></span><ChevronRight size={18} /></Link>
+      <VerificationSuggestion />
       <Link className="settings-row" to="/settings/blocked"><Shield size={21} /><span><strong>Безопасность</strong><small>Заблокированные пользователи</small></span><ChevronRight size={18} /></Link>
       <a className="settings-row" href={notificationUrl} target="_blank" rel="noopener noreferrer" onClick={event => { const app = window.Telegram?.WebApp; if (app?.openTelegramLink) { event.preventDefault(); app.openTelegramLink(notificationUrl) } }}><Bell size={21} /><span><strong>Уведомления</strong><small>Уведомления от бота</small></span><ChevronRight size={18} /></a>
       {userId && role === 'admin' && <Link className="settings-row" to="/admin"><ShieldCheck size={21} /><span><strong>Управление приложением</strong><small>Кабинет сотрудника</small></span><ChevronRight size={18} /></Link>}
     </div>
     {userId && role === 'checking' && <p className="small-note" role="status">Загружаем настройки…</p>}
     {userId && role === 'error' && <p className="field-error" role="alert">Часть настроек недоступна <button type="button" className="text-link" onClick={() => { setRole('checking'); setRetry(value => value + 1) }}>Повторить</button></p>}
-    {userId ? <div className="settings-danger"><button type="button" className="settings-row" disabled={busy} onClick={() => { setDeleteFailed(false); setShowDelete(true) }}><Trash2 size={20} /><span><strong>Удалить аккаунт</strong></span><ChevronRight size={18} /></button></div> : <p className="small-note">Для настроек аккаунта войди через Telegram</p>}
-    {showDelete && <Modal title="Удалить аккаунт?" closeLabel="Отмена" className="safety-dialog" decoration={false} onClose={() => { if (!busy) setShowDelete(false) }}><p>Аккаунт «Пойдём?», анкета, фотографии и все сессии будут удалены с сервера</p><button type="button" className="button button-outline" disabled={busy} onClick={async () => { setDeleteFailed(false); if (await deleteAccount()) { setShowDelete(false); navigate('/') } else setDeleteFailed(true) }}>{busy ? 'Удаляем…' : 'Удалить аккаунт'}</button>{deleteFailed && <p role="alert" className="field-error">{toast || 'Не удалось удалить аккаунт. Попробуй ещё раз'}</p>}</Modal>}
-  </section>
+    {!userId && <p className="small-note">Для настроек аккаунта войди через Telegram</p>}
+    <Link className="text-link settings-policy-link" to="/settings/privacy">Конфиденциальность и правила</Link>
+  </>
 }
 
 export function BlockedPage() {

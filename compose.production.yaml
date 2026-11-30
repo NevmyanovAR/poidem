@@ -44,6 +44,8 @@ x-environment: &environment
   PHOTO_VERIFICATION_CHALLENGE_SECONDS: ${PHOTO_VERIFICATION_CHALLENGE_SECONDS:-600}
   PHOTO_VERIFICATION_ATTEMPTS_PER_DAY: ${PHOTO_VERIFICATION_ATTEMPTS_PER_DAY:-3}
   POSITIVE_IMPRESSIONS_THRESHOLD: ${POSITIVE_IMPRESSIONS_THRESHOLD:-3}
+  LATE_CANCELLATION_SECONDS: ${LATE_CANCELLATION_SECONDS:-7200}
+  MEETING_PROPOSALS_PER_MINUTE: ${MEETING_PROPOSALS_PER_MINUTE:-3}
 
 services:
   db:
@@ -91,9 +93,16 @@ services:
     <<: *runtime
     mem_limit: 768m
     cpus: 1.0
-    environment: *environment
+    environment:
+      <<: *environment
+      ERASURE_JOURNAL_ROOT: /var/lib/poidem/erasure-journal
+      ERASURE_JOURNAL_KEY: ${ERASURE_JOURNAL_KEY:-}
+      ERASURE_HOLD_KEY: ${ERASURE_HOLD_KEY:-}
+      ERASURE_JOURNAL_EXTERNAL_READY: ${ERASURE_JOURNAL_EXTERNAL_READY:-false}
+      ERASURE_JOURNAL_SSH_CONFIG: ${ERASURE_JOURNAL_SSH_CONFIG:-}
+      ERASURE_JOURNAL_SSH_HOST: ${ERASURE_JOURNAL_SSH_HOST:-poidem-journal}
     command: [sh, -c, "umask 077; exec python -m poidem --host 0.0.0.0 --port 8001"]
-    volumes: [private-media:/app/uploads]
+    volumes: [private-media:/app/uploads, erasure-journal:/var/lib/poidem/erasure-journal, journal-ssh:/run/poidem/journal-ssh:ro]
     depends_on: {db: {condition: service_healthy}}
     healthcheck:
       test: [CMD, python, -c, "import json,os,urllib.request; r=urllib.request.Request('http://127.0.0.1:8001/health',headers={'Host':json.loads(os.environ['TRUSTED_HOSTS'])[0]}); urllib.request.urlopen(r,timeout=8)"]
@@ -184,8 +193,16 @@ services:
     environment:
       <<: *environment
       TELEGRAM_BOT_TOKEN: ""
+      ERASURE_JOURNAL_ROOT: /var/lib/poidem/erasure-journal
+      ERASURE_JOURNAL_KEY: ${ERASURE_JOURNAL_KEY:-}
+      ERASURE_HOLD_KEY: ${ERASURE_HOLD_KEY:-}
+      ERASURE_JOURNAL_EXTERNAL_READY: ${ERASURE_JOURNAL_EXTERNAL_READY:-false}
+      ERASURE_JOURNAL_SSH_CONFIG: ${ERASURE_JOURNAL_SSH_CONFIG:-}
+      ERASURE_JOURNAL_SSH_HOST: ${ERASURE_JOURNAL_SSH_HOST:-poidem-journal}
     volumes:
       - private-media:/app/uploads
+      - erasure-journal:/var/lib/poidem/erasure-journal
+      - journal-ssh:/run/poidem/journal-ssh:ro
       - ./deploy/ops:/opt/ops:ro
       - ./scripts/backup_local.py:/opt/backup_local.py:ro
     entrypoint: [python, /opt/ops/media.py]
@@ -196,3 +213,5 @@ networks:
 volumes:
   postgres-data:
   private-media:
+  erasure-journal:
+  journal-ssh:

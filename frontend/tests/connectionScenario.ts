@@ -55,6 +55,10 @@ export function scenario(options: { full?: boolean; matched?: boolean; noUsernam
         if (path === '/api/v1/auth/csrf') return json({ user_id: viewer, csrf_token: 'synthetic-only' })
         expect(req.headers()['x-account-context']).toBe(viewer)
         if (path === '/api/v1/me/reliability') return json({ unique_confirmed_partners: 0, policy_version: 'D58-mutual-unique-partners-v1' })
+        if (path === '/api/v1/me/deletion-preview') return json({ policy_version: 'synthetic-only', can_delete: true, reason: null, related_records: [], photo_count: 1, shared_erasure_enabled: false, restorable: false })
+        if (path === '/api/v1/me/deletion-request' && req.method() === 'GET') return json({ request: null })
+        if (path === '/api/v1/me/photo-verification') return json({ photo_id: viewer, available: false, state: 'unverified', photo_verified: false, consent_version: '', consent_text: '', request: null })
+        if (path === `/api/v1/matches/${matchId}/meeting`) { const current = { starts_at: planTime, time_zone: 'Europe/Moscow', place: plan(viewer).place, place_name: 'Тестовая галерея', place_address: 'Тестовый адрес' }; return json({ match_id: matchId, version: 1, server_time: new Date().toISOString(), remaining_seconds: Math.max(0, Math.floor((+new Date(planTime) - Date.now()) / 1000)), late_cancellation_seconds: 7200, current, original: current, cancellation: null, allowed_actions: options.archived ? [] : options.expired ? ['cannot_attend'] : ['cancel', 'propose'], proposal: null, events: [], next_cursor: null }) }
         if (path === `/api/v1/matches/${matchId}/survey`) return json({ availability: 'upcoming', opens_at: '2099-01-02T18:00:00Z', closes_at: '2099-01-09T16:00:00Z', can_answer: false, own_answer: null, other_answered: false, result: { result: 'no_data', author_answered: false, responder_answered: false }, policy_version: 'D53-2h-1to5-optional-comment-edit7d' })
         if (path === '/api/v1/me/quotas') return json({ maximum: 3, used: 1, remaining: 2, day: '2099-01-01', time_zone: 'Europe/Moscow' })
         if (path === `/api/v1/plans/${planId}/view` && req.method() === 'POST') return json({ recorded: true })

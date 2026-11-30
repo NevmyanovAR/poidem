@@ -1,0 +1,14 @@
+[Unit]
+Description=Queue Poidem backup failure alert to existing owner outbox
+After=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+WorkingDirectory=/srv/poidem
+ExecStart=/usr/bin/python3 /srv/poidem/deploy/backup_alert.py
+UMask=0077
+TimeoutStartSec=120
+NoNewPrivileges=true
+PrivateTmp=true

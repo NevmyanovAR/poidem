@@ -29,8 +29,10 @@ async def login(session: AsyncSession, raw: str, settings: Settings, old_cookie:
     user = await session.scalar(
         select(User).where(User.telegram_user_id == identity.user_id).with_for_update()
     )
-    if user.account_status != "active":
+    if user.account_status not in ("active", "blocked"):
         raise AppError(403, "ACCOUNT_BLOCKED", "Действия аккаунта ограничены")
+    # Ограничение действий не лишает доступа к собственной заявке об удалении.
+    # Приватные действия/каталог/контекст знакомства по-прежнему проверяют active.
     user.private_username = identity.username
     from poidem.services.bot_bindings import attach_verified_user
 

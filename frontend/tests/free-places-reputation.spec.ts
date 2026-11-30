@@ -52,18 +52,17 @@ test('place checking is neutral and separate from three independent positive bad
   await expect(page.getByText('Место не подтверждено', { exact: true })).toBeVisible()
 })
 
-test('optional moderation requires evidence and reason then confirms the exact revision', async ({ page }) => {
+test('optional moderation confirms the exact revision with one click and no extra fields', async ({ page }) => {
   const state = await install(page)
   await launch(page, '/admin?section=places')
   await page.getByRole('button', { name: 'Проверить сведения' }).click()
-  await expect(page.getByRole('button', { name: 'Подтвердить место', exact: true })).toBeDisabled()
-  await page.getByRole('textbox', { name: 'Основание решения' }).fill('Сверены название и адрес по источникам')
-  await page.getByRole('checkbox', { name: 'Название и адрес сверены по доступным источникам' }).check()
+  await expect(page.getByRole('button', { name: 'Подтвердить место', exact: true })).toBeEnabled()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Основание решения' })).toHaveCount(0)
   await page.screenshot({ path: test.info().outputPath('place-check-moderation.png'), fullPage: true })
   await page.getByRole('button', { name: 'Подтвердить место', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Сохранить решение', exact: true }).click()
   await expect(page.getByText('Нет мест с этим статусом')).toBeVisible()
-  expect(state.checkWrites).toEqual([{ expected_revision: 1, expected_version: 1, decision: 'confirmed', reason: 'Сверены название и адрес по источникам', evidence_confirmed: true }])
+  expect(state.checkWrites).toEqual([{ expected_revision: 1, expected_version: 1, decision: 'confirmed', reason: '', evidence_confirmed: true }])
   await page.getByRole('combobox', { name: 'Статус проверки' }).selectOption('confirmed')
   await expect(page.getByRole('button', { name: 'Проверить сведения' })).toBeVisible()
 })

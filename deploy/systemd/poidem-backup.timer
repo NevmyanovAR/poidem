@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Poidem backup (enable only after restore and policy approval)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+RandomizedDelaySec=15m
+Persistent=true
+Unit=poidem-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -6,6 +6,7 @@ export default defineConfig(base, {
   testIgnore: [],
   workers: 1,
   outputDir: 'test-results/auth',
+  reporter: [['list'], ['junit', { outputFile: '../.local/stage131/frontend-auth.xml' }]],
   use: { ...base.use, baseURL: 'http://127.0.0.1:4173' },
   webServer: [
     {

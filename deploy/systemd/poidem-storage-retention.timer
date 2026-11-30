@@ -1,0 +1,10 @@
+[Unit]
+Description=Poidem 14-day retention on independent storage ONLY
+
+[Timer]
+OnCalendar=*-*-* 04:30:00 UTC
+Persistent=true
+Unit=poidem-storage-retention.service
+
+[Install]
+WantedBy=timers.target

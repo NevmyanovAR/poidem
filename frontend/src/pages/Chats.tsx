@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { UserRound } from 'lucide-react'
 import { useAppData } from '../state/context'
 import { EmptyState, PageHeading } from '../components/ui'
-import { matchPartner } from '../lib/recordActions'
+import { matchPartner, matchPartnerDeleted } from '../lib/recordActions'
 import type { Dialog } from '../types'
 
 function PartnerPhoto({ src }: { src?: string }) {
@@ -64,7 +64,7 @@ function DialogList() {
       return <article className="dialog-card" key={pair.id}>
         <Link className="dialog-open" to={`/match/${pair.id}/chat`} state={{ returnTo: '/chats' }}>
           <PartnerPhoto key={partner?.photo} src={partner?.photo} />
-          <div className="dialog-content"><div className="dialog-heading"><h2>{partner ? <>{partner.name}<span>, {partner.age}</span></> : 'Анкета недоступна'}</h2><time dateTime={item.lastActivityAt}>{activityLabel(item.lastActivityAt)}</time></div>
+          <div className="dialog-content"><div className="dialog-heading"><h2>{partner ? <>{partner.name}<span>, {partner.age}</span></> : matchPartnerDeleted(pair) ? 'Удалённый пользователь' : 'Анкета недоступна'}</h2><time dateTime={item.lastActivityAt}>{activityLabel(item.lastActivityAt)}</time></div>
             <p className="dialog-plan">{pair.title}</p>
             <div className="dialog-preview"><p>{item.lastMessage ? `${item.lastMessage.sender === 'self' ? 'Вы: ' : ''}${item.lastMessage.text}` : 'Начните общение'}</p>{pair.unreadCount > 0 && <span className="count-badge" aria-label={`Непрочитанных сообщений: ${pair.unreadCount}`}>{pair.unreadCount > 99 ? '99+' : pair.unreadCount}</span>}</div>
           </div>

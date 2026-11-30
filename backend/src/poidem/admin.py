@@ -30,6 +30,9 @@ def assign_role(session, identity, role, reason):
         if owners <= 1:
             raise ValueError("Нельзя лишить систему последнего владельца")
     user.role_code = role
+    if role not in ("moderator", "admin", "owner"):
+        user.moderation_notifications_enabled = False
+        user.moderation_notifications_since = None
     user.version += 1
     session.add(
         AdminAuditLog(

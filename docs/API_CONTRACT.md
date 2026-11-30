@@ -1,5 +1,42 @@
 # Проект контракта API
 
+## D75 — настройки уведомлений сотрудника
+
+`GET /api/v1/admin/notification-settings` → `{enabled, version, bot_ready,
+bot_notifications_enabled}`. Только active moderator/admin/owner с moderation
+permission. `PUT` того же URL: `{enabled: boolean, expected_version: integer}`,
+лишние поля запрещены. Прежние Origin/session/CSRF/context и аудит; изменение
+чужого пользователя не предусмотрено. 403 без роли, 409 при конфликте версии;
+повтор того же состояния идемпотентен. Сводки/urgent передают в Telegram только
+агрегаты и защищённую ссылку. [Расписание и дедупликация](STAGE13_2.md).
+
+**Категории после0019:** art («Искусство»), food («Кофе и еда»), walks
+(«Прогулки»), experiences («Впечатления») и новый sport («Спорт»).
+Коды прежних четырёх категорий неизменны. GET /api/v1/reference-data возвращает
+пятую категорию; прежние создание/редактирование/фильтр category поддерживают
+sport. Поле image плана и мэтча указывает на утверждённую обложку категории.
+Новых endpoints нет. [Изображения и совместимость](CATEGORY_COVERS.md)
+
+**D73 / этап 13.1:** [удаление по заявке](DATA_ERASURE.md), head0018.
+Все собственные маршруты используют прежние сессию/context; POST дополнительно Origin/CSRF.
+- GET /me/deletion-request; POST /me/deletion-request {confirmed:true}
+- POST /me/deletion-request/{id}/action {action:withdraw|reply, expected_version, reason?}
+- GET /admin/erasure-requests?state=&offset=&limit=; GET /admin/erasure-requests/{id}
+- POST /admin/erasure-requests/{id}/action {action:review|clarify|escalate|execute, expected_version, reason?, confirm_user_id?}
+- Обычно решение возвращает ErasureDetail; при исполнении собственной заявки сотрудника — минимальный ErasureRequest, поскольку роль и сессия уже отозваны. Frontend очищает прежнее состояние и не регистрирует аккаунт автоматически
+- GET /admin/erasure-requests/{id}/retained-profile и /retained-photo: роль moderation, срок14дней, аудит
+- POST /account-deletion/status {token}: ограниченная capability только статуса своей заявки после отзыва сессии; без имени/фото, токен в JSON, не URL
+- Прежний DELETE /me (/me/profile) возвращает409 ERASURE_REQUEST_REQUIRED; deletion-preview —410
+- Роли moderator/admin/owner, analyst/user403; чужая заявка404; устаревшая версия409; подтверждение другого аккаунта422; processing нельзя отозвать; clarify/escalate требуют причины
+- Положительный POST /admin/place-checks/{id}/decision больше не требует причины/галочки; сохраняет точную place_revision/version и audit snapshot. Отрицательный требует причину; опубликованность не меняется
+- cut-off переноса — текущее согласованное начало. Напоминание −3ч использует прежний outbox, новых HTTP endpoint нет
+- cancellation.kind=account_erasure — закрытие будущей встречи после исполнения заявки удаления, без классификации как позднего отказа или штрафа. У второго участника остаётся доступ к подробностям/истории, allowed_actions пуст
+- Публичный участник содержит deleted:boolean; возраст в обезличенном response history может быть null; waiting после удаления имеет display_status=participant_erased. Это представления, не новые статусы отклика
+
+**D72:** `GET /api/v1/me/deletion-preview` — только собственная серверная сессия: `{policy_version,can_delete,reason,related_records:[{kind,count}],photo_count,shared_erasure_enabled:false,restorable:false}`. Нет записи и выбора чужого UUID. DELETE повторно проверяет фактические связи/owner; preview не даёт полномочий. `FeedbackWrite.review_notice_version="meeting-review-notice-v2"` автоматически передаётся существующей формой без checkbox; met/rating semantics прежние. В SurveyDTO добавлены review_notice_version/text, прежние v1-поля совместимы. Новые отзывы видят moderation-roles, legacy_private не меняется. [Контекст и ограничения](PILOT_STAGE13.md)
+
+**D71:** /matches/{id}/meeting|cancel|cannot-attend|proposals|proposals/{id}/decision, /responses/{id}/withdraw и /admin/meeting-reviews с подробностями/пометками. Авторизация/CSRF/context прежние, права только серверные; отмена плана допускает ожидания, met можно без оценки, новый rating/comment требует отдельного подтверждения доступа. Старые приватные отзывы не раскрываются. [Payload, переходы и ошибки](MEETINGS_STAGE12.md)
+
 **D67 / этап 11В — актуальные требования:** свободные название/адрес без предварительного одобрения; необязательная проверка точной версии места, 0014/39 таблиц. Каталог D66 и исторические адреса сохранены, но не блокируют публикацию. Репутация — три независимых положительных признака, прежние фото/встречи + добровольные впечатления разных партнёров; старые приватные оценки не используются. [Устройство, формулы и API](FREE_PLACES_REPUTATION_STAGE11V.md)
 
 **D66 / предыдущая реализация:** собственный каталог общественных мест без 2ГИС/внешних ключей, ручная модерация/CSV/0013 (38 таблиц), исторические адреса сохранены. Фотоверификация — компактный UI без изменения backend-проверки. Это заменяет прежние условия внешнего Places API. [Реализация, API и запуск](LOCAL_PLACES_AND_VERIFICATION_UX.md)

@@ -6,11 +6,13 @@ import type { PlanResponse } from '../types'
 
 function responseResultLabel(response: PlanResponse, archive = false): string {
   switch (response.displayStatus) {
+    case 'participant_erased': return 'Аккаунт удалён'
     case 'expired': return 'Время плана прошло'
     case 'rejected': return archive ? 'Отклонён' : response.viewerRole === 'author' ? 'Вы отклонили отклик' : 'Ваш отклик не принят'
     case 'accepted': return 'Принят'
     case 'closed': return 'Выбрана другая пара'
     case 'cancelled': return 'План отменён'
+    case 'withdrawn': return response.viewerRole === 'author' ? 'Кандидат отозвал отклик' : 'Ты отозвал отклик'
     case 'unavailable': return 'План недоступен'
     default: return response.archived ? 'План в архиве' : 'Ожидает ответа'
   }
@@ -23,7 +25,7 @@ function responseTitle(response: PlanResponse): string {
 export function ResponseHistoryEntry({ response, archive = false, explainRejection = false }: { response: PlanResponse; archive?: boolean; explainRejection?: boolean }) {
   const context = response.historyContext
   const person = response.viewerRole === 'author'
-    ? context ? `${context.responderName}, ${context.responderAge}` : response.profile ? `${response.profile.name}, ${response.profile.age}` : 'Имя кандидата не сохранено'
+    ? context ? `${context.responderName}${context.responderAge == null ? '' : `, ${context.responderAge}`}` : response.profile ? `${response.profile.name}, ${response.profile.age}` : 'Имя кандидата не сохранено'
     : `Автор: ${context?.authorName ?? response.profile?.name ?? response.plan?.author.name ?? 'имя не сохранено'}`
   return <article className="response-history-entry" data-response-id={response.id}>
     <div className="record-heading"><span className="plan-status">{responseResultLabel(response, archive)}</span>{!archive && <h3>{responseTitle(response)}</h3>}</div>

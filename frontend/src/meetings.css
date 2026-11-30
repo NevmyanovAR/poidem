@@ -1,0 +1,11 @@
+.meeting-management { margin-block: 20px; min-width: 0; }
+.meeting-management-menu { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: relative; min-height: 44px; }
+.meeting-management-menu .record-menu { position: relative; top: auto; right: auto; }
+.meeting-proposal, .meeting-history { margin-top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; }
+.meeting-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-block: 16px; }
+.meeting-comparison > div { min-width: 0; }
+.meeting-terms { font-size: 13px; overflow-wrap: anywhere; line-height: 1.6; margin: 8px 0; }
+.meeting-transfer-form { display: grid; gap: 14px; }
+.meeting-history-entry { border-top: 1px solid var(--line); padding-block: 12px; font-size: 13px; overflow-wrap: anywhere; }
+.meeting-late-warning { color: var(--sky); border-left: 2px solid var(--sky); padding-left: 12px; }
+@media (max-width: 480px) { .meeting-comparison { grid-template-columns: minmax(0, 1fr); gap: 8px; } .meeting-transfer-form :is(input, select) { font-size: 16px; min-width: 0; max-width: 100%; } }

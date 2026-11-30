@@ -165,6 +165,8 @@ async def cleanup_loop(database, settings: Settings) -> None:
                 await session.commit()
             await collect_orphans(database, settings)
             await drain_deletions(database, settings)
+            from poidem.services.erasure_maintenance import cleanup as erasure_cleanup
+            await erasure_cleanup(database, settings)
             async with database.sessions() as session:
                 await session.execute(
                     delete(RateLimitWindow).where(

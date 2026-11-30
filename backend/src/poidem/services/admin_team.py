@@ -83,6 +83,9 @@ async def change(session, actor, identity, payload, request_id):
             raise AppError(409, "LAST_OWNER", "Нельзя отозвать права последнего владельца")
     previous = target.role_code
     target.role_code = payload.role
+    if payload.role not in ("moderator", "admin", "owner"):
+        target.moderation_notifications_enabled = False
+        target.moderation_notifications_since = None
     target.version += 1
     session.add(
         AdminAuditLog(

@@ -33,3 +33,7 @@ export function matchPartner(pair: PairMatch): PublicProfile | null {
   if (pair.viewerRole !== 'author' && pair.viewerRole !== 'responder') return null
   return pair.participants.find(participant => participant.role !== pair.viewerRole)?.profile ?? null
 }
+
+export function matchPartnerDeleted(pair: PairMatch): boolean {
+  return !!pair.participants.find(person => person.role !== pair.viewerRole)?.deleted
+}

@@ -54,6 +54,34 @@ def headers(account):
     return {**ORIGIN, "X-CSRF-Token": account["csrf_token"]}
 
 
+def moderated_delete(clients, migration_engine, client, account):
+    """Действующая процедура D73, без тестового обхода серверной авторизации."""
+    import uuid
+
+    staff = clients()
+    staff_account = login(staff, 8900)
+    with migration_engine.begin() as connection:
+        connection.execute(
+            User.__table__.update()
+            .where(User.id == uuid.UUID(staff_account["user"]["id"]))
+            .values(role_code="moderator")
+        )
+    requested = client.post(
+        "/api/v1/me/deletion-request", headers=headers(account), json={"confirmed": True}
+    )
+    assert requested.status_code == 200, requested.text
+    item = requested.json()["request"]
+    return staff.post(
+        f"/api/v1/admin/erasure-requests/{item['id']}/action",
+        headers=headers(staff_account),
+        json={
+            "action": "execute",
+            "expected_version": item["version"],
+            "confirm_user_id": account["user"]["id"],
+        },
+    )
+
+
 def image_bytes(format="PNG"):
     stream = io.BytesIO()
     image = Image.new("RGB", (64, 64), "red")
@@ -179,9 +207,9 @@ def test_pending_file_cleanup_survives_account_deletion(
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "unlink", unavailable)
-    result = client.delete("/api/v1/me", headers=headers(account))
-    assert result.status_code == 202
-    assert result.json()["media_cleanup_pending"] is True
+    result = moderated_delete(clients, migration_engine, client, account)
+    assert result.status_code == 200, result.text
+    assert result.json()["state"] == "processing"
     assert client.get(photo["url"]).status_code == 401
     monkeypatch.setattr(Path, "unlink", original)
     with migration_engine.begin() as connection:
@@ -229,7 +257,7 @@ def test_future_shared_plan_data_prevents_partial_account_deletion(clients, migr
         )
     result = client.delete("/api/v1/me", headers=headers(account))
     assert result.status_code == 409
-    assert result.json()["error"]["code"] == "ACCOUNT_HAS_RELATED_DATA"
+    assert result.json()["error"]["code"] == "ERASURE_REQUEST_REQUIRED"
     assert client.get("/api/v1/me").status_code == 200
     assert client.get(photo["url"]).status_code == 200
     with migration_engine.begin() as connection:
@@ -438,14 +466,19 @@ def test_deletion_removes_account_photos_and_all_sessions_but_not_other_user(
         client.put("/api/v1/me/profile", json=profile(photo), headers=headers(account)).status_code
         == 200
     )
-    result = client.delete("/api/v1/me", headers=headers(account))
+    result = moderated_delete(clients, migration_engine, client, account)
     assert result.status_code == 200, result.text
-    assert result.json() == {"deleted": True, "media_cleanup_pending": False}
+    assert result.json()["state"] == "completed"
     assert second_device.get("/api/v1/me").status_code == 401
     assert other.get("/api/v1/me").json()["user"]["id"] == other_account["user"]["id"]
     assert not list(api_settings.media_root.glob("*.jpg"))
     with migration_engine.connect() as connection:
-        assert connection.scalar(select(func.count()).select_from(User)) == 1
+        assert (
+            connection.scalar(
+                select(func.count()).select_from(User).where(User.erased_at.is_(None))
+            )
+            == 2
+        )
         assert connection.scalar(select(func.count()).select_from(Photo)) == 0
         assert connection.scalar(select(func.count()).select_from(MediaDeletion)) == 0
     assert login(client)["profile"] is None

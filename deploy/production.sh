@@ -8,7 +8,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 action="${1:-help}"
 if [[ "$action" == help || "$action" == --help || "$action" == -h ]]; then
-  echo 'check | build | tls-init | renew | first-start --confirm-local-bot-stopped | update --confirm-local-bot-stopped | backup | resume --confirm-local-bot-stopped | restore BACKUP --confirm-empty-target | status | logs'
+  echo 'check | build | tls-init | renew | first-start --confirm-local-bot-stopped | update --confirm-local-bot-stopped | backup | scheduled-backup --confirm-local-bot-stopped | resume --confirm-local-bot-stopped | restore BACKUP --confirm-empty-target | status | logs'
   exit 0
 fi
 ENV_FILE="${POIDEM_PRODUCTION_ENV:-$ROOT/deploy/production.env}"
@@ -42,16 +42,27 @@ public_tables() {
   dc exec -T db sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname=current_schema()"'
 }
 backup() {
+  # Verify acknowledged journal state before stopping healthy writers.
+  dc run --rm --no-deps -T ops erasure-reference >/dev/null
+  downtime_start=$SECONDS
+  if [[ "${scheduled_mode:-false}" == true ]]; then
+    printf 'Previously running API and bot require resume after backup\n' > deploy/releases/backup-resume-required
+  fi
   dc stop -t 40 api bot
   stopped
   local folder
-  folder="$ROOT/backups/$(date -u +%Y%m%dT%H%M%SZ)-${RANDOM}"
+  folder="${POIDEM_BACKUP_DIRECTORY:-$ROOT/backups/$(date -u +%Y%m%dT%H%M%SZ)-${RANDOM}}"
+  [[ "$folder" =~ ^"$ROOT/backups/"[0-9]{8}T[0-9]{6}Z-[0-9]+$ ]] || { echo 'Invalid backup workspace' >&2; exit 1; }
   mkdir -p "$ROOT/backups"
   mkdir -m 700 "$folder"
   # Binary redirection is performed by Bash, never Windows PowerShell 5.
   dc exec -T db sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$folder/database.dump"
   dc exec -T db pg_restore --list < "$folder/database.dump" > /dev/null
   dc run --rm --no-deps -T ops backup > "$folder/media.tar"
+  dc run --rm --no-deps -T ops erasure-reference > "$folder/erasure-reference.json"
+  if [[ "${POIDEM_BACKUP_FULL:-false}" == true ]]; then
+    dc run --rm --no-deps -T ops export-erasure-journal > "$folder/journal.tar"
+  fi
   local ids
   ids="$(dc ps -aq api bot web)"
   if [[ -n "$ids" ]]; then
@@ -61,12 +72,14 @@ backup() {
   fi
   git rev-parse HEAD > "$folder/checkout.txt"
   dc exec -T db sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT version_num FROM alembic_version"' > "$folder/revision.txt"
-  (cd "$folder"; sha256sum database.dump media.tar > SHA256SUMS)
+  (cd "$folder"; sha256sum database.dump media.tar erasure-reference.json > SHA256SUMS)
   printf 'Writers stopped; verification materials excluded; sessions revoked on restore\n' > "$folder/COMPLETE"
   echo "Backup complete: $folder"
   echo 'API and bot remain stopped. Copy the archive off-host; resume explicitly when ready.'
 }
 start_app() {
+  [[ ! -f "$ROOT/deploy/releases/restore-review-required" ]] || { echo 'Restored snapshot requires deletion/privacy review before API or bot startup' >&2; return 1; }
+  dc run --rm --no-deps -T ops verify-erasure
   [[ "${1:-}" == '--confirm-local-bot-stopped' ]] || { echo 'Stop local polling and pass --confirm-local-bot-stopped' >&2; exit 1; }
   # Certbot's live/archive are root-owned; deploy must not read private keys.
   # Check through the web container instead of host-side -s / chmod widening.
@@ -130,6 +143,26 @@ case "$action" in
     start_app "$2"
     ;;
   backup) backup ;;
+  backup-size) dc run --rm --no-deps -T ops backup-size ;;
+  backup-recover)
+    if [[ -f deploy/releases/backup-resume-required ]]; then
+      start_app --confirm-local-bot-stopped
+      rm -- deploy/releases/backup-resume-required
+      echo 'Backup recovery resumed the previously running application'
+    fi
+    ;;
+  scheduled-backup)
+    release_check
+    [[ "${2:-}" == '--confirm-local-bot-stopped' ]] || { echo 'Polling confirmation required' >&2; exit 1; }
+    # Do not revive a stack deliberately stopped by an operator.
+    running="$(dc ps --status running --services)"
+    grep -qx api <<< "$running" && grep -qx bot <<< "$running" || { echo 'Scheduled backup requires running API and bot' >&2; exit 1; }
+    # No migration occurs here. Restore availability even on dump/disk failure.
+    scheduled_mode=true
+    trap 'code=$?; trap - EXIT; if [[ -n "${downtime_start:-}" ]]; then if start_app --confirm-local-bot-stopped >/dev/null 2>&1; then rm -f -- deploy/releases/backup-resume-required; else echo "Backup resume failed; check API and bot" >&2; code=1; fi; echo "Backup downtime seconds: $((SECONDS-downtime_start))"; fi; exit "$code"' EXIT
+    backup
+    # The EXIT trap resumes exactly once on both success and failure.
+    ;;
   resume) release_check; stopped; start_app "${2:-}" ;;
   restore)
     [[ "${3:-}" == '--confirm-empty-target' ]] || { echo 'Explicit empty-target confirmation required' >&2; exit 1; }
@@ -143,6 +176,7 @@ case "$action" in
     tables="$(public_tables)"
     [[ "$tables" == 0 ]] || { echo 'Restore refuses a nonempty database; use a fresh project/volume' >&2; exit 1; }
     dc run --rm --no-deps -T ops check-empty-media
+    printf 'Review account erasures since backup and restored staff/outbox state before startup\n' > deploy/releases/restore-review-required
     dc exec -T db sh -c 'exec pg_restore --exit-on-error --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$folder/database.dump"
     dc run --rm --no-deps -T ops restore < "$folder/media.tar"
     dc run --rm --no-deps -T ops finalize-restore

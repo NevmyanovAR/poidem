@@ -5,17 +5,18 @@ import type { CreationQuota } from '../lib/planRules'
 import type { DialogPage, NavigationSummary } from '../types'
 
 export interface AppContextValue {
+  erasure: Pick<ApiClient, 'erasureRequest' | 'createErasure' | 'erasureOwnAction' | 'erasureStatus' | 'erasureQueue' | 'erasureDetail' | 'erasureDecision' | 'retainedProfile' | 'mediaUrl'>
   verification: Pick<ApiClient, 'verificationStatus' | 'verificationChallenge' | 'verificationSubmit' | 'verificationWithdraw' | 'verificationQueue' | 'verificationDetail' | 'verificationDecision' | 'mediaUrl'>
   places: Pick<ApiClient, 'searchPlaces' | 'resolvePlace' | 'proposePlace' | 'cataloguePlaces' | 'cataloguePlace' | 'editCataloguePlace' | 'decideCataloguePlace' | 'importCatalogue' | 'placeChecks' | 'decidePlaceCheck'>
-  admin: Pick<ApiClient, 'adminAnalytics' | 'adminExport' | 'adminUsers' | 'adminUser' | 'adminPlans' | 'adminPlan' | 'adminSystem' | 'adminTeam' | 'adminRole' | 'adminAudit' | 'adminNotifications' | 'adminIdeas' | 'adminCreateIdea' | 'adminEditIdea' | 'adminIdeaCommand' | 'adminIdeaPhoto' | 'mediaUrl'>
+  admin: Pick<ApiClient, 'meetingReviews' | 'meetingReview' | 'meetingReviewNote' | 'adminAnalytics' | 'adminExport' | 'adminUsers' | 'adminUser' | 'adminPlans' | 'adminPlan' | 'adminSystem' | 'adminTeam' | 'adminRole' | 'adminAudit' | 'adminNotifications' | 'adminIdeas' | 'adminCreateIdea' | 'adminEditIdea' | 'adminIdeaCommand' | 'adminIdeaPhoto' | 'mediaUrl'>
   editorial: Pick<ApiClient, 'ideas' | 'idea' | 'mediaUrl'>
   trackPlanView: (id: string) => Promise<{ recorded: boolean }>
   navigationSummary: NavigationSummary | null
   refreshNavigation: () => Promise<void>
   activityRevision: number
   loadDialogs: (cursor?: string) => Promise<DialogPage>
-  meeting: Pick<ApiClient, 'survey' | 'saveFeedback' | 'reliability' | 'impressions' | 'saveImpressions' | 'withdrawImpressions'>
-  safety: Pick<ApiClient, 'report' | 'block' | 'blocks' | 'unblock' | 'adminSession' | 'adminReports' | 'adminReport' | 'adminDecision' | 'reportPhotoUrl'>
+  meeting: Pick<ApiClient, 'meetingDetails' | 'meetingCommand' | 'proposeMeeting' | 'decideMeeting' | 'withdrawResponse' | 'survey' | 'saveFeedback' | 'reliability' | 'impressions' | 'saveImpressions' | 'withdrawImpressions'>
+  safety: Pick<ApiClient, 'moderationNotificationSettings' | 'setModerationNotificationSettings' | 'deletionPreview' | 'report' | 'block' | 'blocks' | 'unblock' | 'adminSession' | 'adminReports' | 'adminReport' | 'adminDecision' | 'reportPhotoUrl'>
   data: AppState
   plans: Plan[]
   publishedPlans: PublishedPlan[]

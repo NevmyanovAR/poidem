@@ -46,6 +46,11 @@ def test_production_config_accepts_exact_https_and_independent_passwords(tmp_pat
     module.validate(config())
 
 
+def test_production_rejects_temporary_quick_tunnel_domain():
+    with pytest.raises(ValueError):
+        load("deploy/configure.py").domain("synthetic-preview.trycloudflare.com")
+
+
 @pytest.mark.parametrize(
     "change",
     [

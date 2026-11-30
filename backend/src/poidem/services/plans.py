@@ -47,8 +47,19 @@ async def quota(session, actor, at: datetime | None = None) -> QuotaDTO:
     at = at or now()
     day, reset = quota_calendar(at)
     usage = await session.get(DailyPlanUsage, (actor.user_id, day))
-    used = usage.used if usage else 0
+    used = (usage.used if usage else 0) + await erasure_prior(session, actor, day)
     return QuotaDTO(used=used, remaining=max(0, 3 - used), day=day, resets_at=reset)
+
+
+async def erasure_prior(session, actor, day):
+    from poidem.db.models import ErasureQuota
+    from poidem.services.erasure_journal import identity_hash
+
+    settings = session.info.get("settings")
+    if not settings or not settings.erasure_journal_key:
+        return 0
+    entry = await session.get(ErasureQuota, (identity_hash(settings, actor.telegram_id), day))
+    return entry.used if entry else 0
 
 
 async def require_active(session, actor, *, profile=False):
@@ -100,7 +111,7 @@ def public_conditions(actor, at):
         .where(
             PlanResponse.plan_id == Plan.id,
             PlanResponse.responder_id == actor.user_id,
-            PlanResponse.status == "rejected",
+            (PlanResponse.status == "rejected") | (PlanResponse.terminal_reason == "withdrawn"),
         )
         .exists(),
     )
@@ -110,7 +121,7 @@ def joined_plans():
     return (
         select(Plan, Profile.name, Category.cover_asset_key)
         .join(User, User.id == Plan.author_id)
-        .join(Profile, Profile.user_id == Plan.author_id)
+        .outerjoin(Profile, Profile.user_id == Plan.author_id)
         .join(Category, Category.code == Plan.category_code)
     )
 
@@ -131,7 +142,7 @@ def dto(row, actor, allowed_actions=()) -> PlanDTO:
     )
     return PlanDTO(
         id=plan.id,
-        author=PlanAuthorDTO(id=plan.author_id, name=name),
+        author=PlanAuthorDTO(id=plan.author_id, name=name or "Удалённый пользователь"),
         title=plan.title,
         category_code=plan.category_code,
         description=plan.description,
@@ -186,11 +197,20 @@ async def action_permissions(session, actor, entries):
             )
         ).all()
     )
-    related.update(
+    matched = set(
         (await session.scalars(select(Match.plan_id).where(Match.plan_id.in_(identities)))).all()
     )
+    related.update(matched)
     result = {}
     for entry in own:
+        if (
+            entry.id in related
+            and entry.id not in matched
+            and entry.publication_status == "published"
+            and entry.starts_at > now()
+            and entry.moderation_status in VISIBLE_MODERATION
+        ):
+            result[entry.id] = ["cancel"]
         if (
             entry.id in related
             or is_archived(entry)
@@ -198,7 +218,7 @@ async def action_permissions(session, actor, entries):
             or entry.publication_status not in ("draft", "published")
         ):
             continue
-        result[entry.id] = ["edit", "cancel"]
+        result[entry.id] = ["edit"] + (["cancel"] if entry.starts_at > now() else [])
         if entry.publication_status == "draft" and entry.starts_at > now():
             result[entry.id].append("publish")
     return result
@@ -306,6 +326,7 @@ async def create(
         fields.place = f"{venue['name']} · {venue['address']}"
     at = now()
     day, reset = quota_calendar(at)
+    prior = await erasure_prior(session, actor, day)
     statement = insert(DailyPlanUsage).values(
         user_id=actor.user_id,
         quota_day=day,
@@ -316,9 +337,9 @@ async def create(
     statement = statement.on_conflict_do_update(
         index_elements=[DailyPlanUsage.user_id, DailyPlanUsage.quota_day],
         set_={"used": DailyPlanUsage.used + 1},
-        where=DailyPlanUsage.used < 3,
+        where=DailyPlanUsage.used < 3 - prior,
     ).returning(DailyPlanUsage.used)
-    if await session.scalar(statement) is None:
+    if prior >= 3 or await session.scalar(statement) is None:
         raise AppError(
             429,
             "PLAN_DAILY_LIMIT",
@@ -418,6 +439,10 @@ async def update(session, actor, plan_id, payload, places) -> PlanDTO:
 
 
 async def command(session, actor, plan_id, payload, action: str, places) -> PlanDTO:
+    if action == "cancel":
+        from poidem.services.meetings import cancel_plan
+
+        return await cancel_plan(session, actor, plan_id, payload)
     plan = await editable(session, actor, plan_id, payload.expected_version)
     if plan.publication_status not in ("draft", "published"):
         raise AppError(409, "PLAN_NOT_EDITABLE", "Этот план уже закрыт или отменён")

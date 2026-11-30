@@ -1,9 +1,17 @@
 import type { Category } from '../types'
 
-export const CATEGORIES: Category[] = ['Все планы', 'Искусство', 'Кофе и еда', 'Прогулки', 'Впечатления']
+export const CATEGORIES: Category[] = ['Все планы', 'Искусство', 'Кофе и еда', 'Прогулки', 'Впечатления', 'Спорт']
 
 export const CATEGORY_CODES: Record<Exclude<Category, 'Все планы'>, string> = {
-  'Искусство': 'art', 'Кофе и еда': 'food', 'Прогулки': 'walks', 'Впечатления': 'experiences',
+  'Искусство': 'art', 'Кофе и еда': 'food', 'Прогулки': 'walks', 'Впечатления': 'experiences', 'Спорт': 'sport',
+}
+
+export const CATEGORY_COVERS: Record<Exclude<Category, 'Все планы'>, string> = {
+  'Искусство': '/images/categories/art.webp',
+  'Кофе и еда': '/images/categories/food.webp',
+  'Прогулки': '/images/categories/walks.webp',
+  'Впечатления': '/images/categories/experiences.webp',
+  'Спорт': '/images/categories/sport.webp',
 }
 
 // Общие неперсональные справочники формы.

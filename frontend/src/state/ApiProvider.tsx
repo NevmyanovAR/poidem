@@ -194,6 +194,11 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     return result
   }, [authorization.status])
   const meeting = useMemo<AppContextValue['meeting']>(() => ({
+    meetingDetails: (...args) => readConnection(() => client.meetingDetails(...args)),
+    meetingCommand: (...args) => readConnection(() => client.meetingCommand(...args)),
+    proposeMeeting: (...args) => readConnection(() => client.proposeMeeting(...args)),
+    decideMeeting: (...args) => readConnection(() => client.decideMeeting(...args)),
+    withdrawResponse: (...args) => readConnection(() => client.withdrawResponse(...args)),
     impressions: id => readConnection(() => client.impressions(id)),
     saveImpressions: (...args) => readConnection(() => client.saveImpressions(...args)),
     withdrawImpressions: id => readConnection(() => client.withdrawImpressions(id)),
@@ -202,6 +207,9 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     reliability: () => readConnection(() => client.reliability()),
   }), [client, readConnection])
   const admin = useMemo<AppContextValue['admin']>(() => ({
+    meetingReviews: (...args) => readConnection(() => client.meetingReviews(...args)),
+    meetingReview: (...args) => readConnection(() => client.meetingReview(...args)),
+    meetingReviewNote: (...args) => readConnection(() => client.meetingReviewNote(...args)),
     adminTeam: (...args) => readConnection(() => client.adminTeam(...args)),
     adminRole: (...args) => readConnection(() => client.adminRole(...args)),
     adminAudit: filters => readConnection(() => client.adminAudit(filters)),
@@ -244,7 +252,32 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     importCatalogue: (...args) => readConnection(() => client.importCatalogue(...args)),
   }), [client, readConnection])
   const trackPlanView = useCallback((id: string) => readConnection(() => client.trackPlanView(id)), [client, readConnection])
+  const erasure = useMemo<AppContextValue['erasure']>(() => ({
+    erasureRequest: () => readConnection(() => client.erasureRequest()),
+    createErasure: () => readConnection(() => client.createErasure()),
+    erasureOwnAction: (...args) => readConnection(() => client.erasureOwnAction(...args)),
+    erasureStatus: token => client.erasureStatus(token),
+    erasureQueue: (...args) => readConnection(() => client.erasureQueue(...args)),
+    erasureDetail: id => readConnection(() => client.erasureDetail(id)),
+    erasureDecision: async (...args) => {
+      const result = await readConnection(() => client.erasureDecision(...args))
+      if (!('user_id' in result)) {
+        // Исполнитель удалил собственный аккаунт: сервер уже отозвал его сессии.
+        authEpoch.current++; autoAuthDisabled.current = true; client.clear()
+        clearLegacyData(true)
+        setData(emptyState()); setPublishedPlans([]); setDailyQuota(unavailableQuota())
+        setIncomingResponses([]); setOutgoingResponses([]); setMatches([])
+        setNavigationSummary(null); setAuthorization({ status: 'unverified' })
+      }
+      return result
+    },
+    retainedProfile: id => readConnection(() => client.retainedProfile(id)),
+    mediaUrl: path => client.mediaUrl(path),
+  }), [client, readConnection])
   const safety = useMemo<AppContextValue['safety']>(() => ({
+    moderationNotificationSettings: () => readConnection(() => client.moderationNotificationSettings()),
+    setModerationNotificationSettings: (...args) => readConnection(() => client.setModerationNotificationSettings(...args)),
+    deletionPreview: () => readConnection(() => client.deletionPreview()),
     report: (...args) => readConnection(() => client.report(...args)),
     block: (...args) => readConnection(() => client.block(...args)),
     blocks: () => readConnection(() => client.blocks()),
@@ -318,7 +351,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     } finally { if (active.current) setBusy(false) }
   }
 
-  return <AppContext.Provider value={{ places, verification,
+  return <AppContext.Provider value={{ erasure, places, verification,
     editorial,
     safety, meeting, admin, trackPlanView,
     navigationSummary: authorization.status === 'verified' ? navigationSummary : null, refreshNavigation, activityRevision, loadDialogs,

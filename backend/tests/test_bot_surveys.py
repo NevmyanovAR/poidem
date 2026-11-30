@@ -90,9 +90,10 @@ def test_two_independent_answers_comment_edit_expiry_and_foreign_callback_are_sa
         async with db.sessions() as session:
             answers = (await session.scalars(select(FeedbackAnswer))).all()
             assert len(answers) == 1 and answers[0].met is True
-            assert answers[0].rating is None and answers[0].completion_state == "in_progress"
+            assert answers[0].rating is None and answers[0].completion_state == "submitted"
         await handler.process(callback(5, 101, f"sv:{a_token}:r6"))
         assert "недоступен" in bot.sent[-1]["text"]
+        await handler.process(callback(10006, 101, f"sv:{a_token}:consent"))
         await handler.process(callback(6, 101, f"sv:{a_token}:r5"))
         await handler.process(callback(7, 101, f"sv:{a_token}:comment"))
         async with db.sessions() as session:
@@ -117,7 +118,8 @@ def test_two_independent_answers_comment_edit_expiry_and_foreign_callback_are_sa
             assert await session.scalar(select(func.count()).select_from(ReliabilityEvent)) == 0
         await handler.process(callback(11, 101, f"sv:{a_token}:edit"))
         await handler.process(callback(14, 101, f"sv:{a_token}:y"))
-        assert "От 1 до 5" in bot.sent[-1]["text"]
+        assert "Оценка необязательна" in bot.sent[-1]["text"]
+        await handler.process(callback(10015, 101, f"sv:{a_token}:consent"))
         await handler.process(callback(15, 101, f"sv:{a_token}:r3"))
         async with db.sessions() as session:
             changed = await session.scalar(
@@ -169,6 +171,7 @@ def test_identical_answer_with_new_update_keeps_original_timestamps(
         token = delivered["reply_markup"].inline_keyboard[0][0].callback_data.split(":")[1]
         if action != "n":
             await handler.process(callback(2, 101, f"sv:{token}:y"))
+            await handler.process(callback(10003, 101, f"sv:{token}:consent"))
             await handler.process(callback(3, 101, f"sv:{token}:r4"))
         if action == "comment":
             await handler.process(callback(4, 101, f"sv:{token}:comment"))

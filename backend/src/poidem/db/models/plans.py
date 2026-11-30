@@ -100,6 +100,7 @@ class Plan(IdentityMixin, CreatedMixin, Base):
         DateTime(timezone=True), server_default=text("now()")
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    cancellation: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     responses: Mapped[list["PlanResponse"]] = relationship(viewonly=True, lazy="raise")
 
 
@@ -180,6 +181,7 @@ class PlanResponse(IdentityMixin, CreatedMixin, Base):
     )
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     history_context: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    terminal_reason: Mapped[str | None] = mapped_column(Text)
     match: Mapped["Match | None"] = relationship(viewonly=True, lazy="raise")
 
 
@@ -213,3 +215,43 @@ class Match(IdentityMixin, CreatedMixin, Base):
     meeting_starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     meeting_time_zone: Mapped[str] = mapped_column(Text)
     meeting_place: Mapped[str] = mapped_column(Text)
+    original_conditions: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    version: Mapped[int] = mapped_column(server_default="1")
+
+
+class MeetingEvent(IdentityMixin, CreatedMixin, Base):
+    __tablename__ = "meeting_events"
+    __table_args__ = (Index("ix_meeting_events_plan_created", "plan_id", "created_at", "id"),)
+    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id", ondelete="RESTRICT"))
+    match_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("matches.id", ondelete="RESTRICT")
+    )
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    kind: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict] = mapped_column(JSONB)
+
+
+class MeetingProposal(IdentityMixin, CreatedMixin, Base):
+    __tablename__ = "meeting_proposals"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('pending','accepted','rejected','expired','cancelled')", name="state_valid"
+        ),
+        CheckConstraint("version > 0 AND match_version > 0", name="versions_positive"),
+        Index(
+            "uq_meeting_proposals_pending",
+            "match_id",
+            unique=True,
+            postgresql_where=text("state = 'pending'"),
+        ),
+        Index("ix_meeting_proposals_match_created", "match_id", "created_at", "id"),
+    )
+    match_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("matches.id", ondelete="RESTRICT"))
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    state: Mapped[str] = mapped_column(Text, server_default="pending")
+    version: Mapped[int] = mapped_column(server_default="1")
+    match_version: Mapped[int]
+    previous: Mapped[dict] = mapped_column(JSONB)
+    proposed: Mapped[dict] = mapped_column(JSONB)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -1,5 +1,5 @@
 import { useViewportLayout } from './lib/viewportLayout'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NavLink, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ArrowUpRight, Compass, Heart, Home as HomeIcon, Plus, MessageCircle, UserRound, Settings as SettingsIcon } from 'lucide-react'
 import { Brand } from './components/ui'
@@ -10,16 +10,18 @@ import { Home } from './pages/Home'
 import { ProfileSettingsFrame, SettingsPage, BlockedPage } from './pages/Settings'
 import { Catalog } from './pages/Catalog'
 import { People } from './pages/People'
-import { CreatePlan } from './pages/CreatePlan'
 import { MyPlans } from './pages/MyPlans'
 import { Inspiration } from './pages/Inspiration'
 import { Match } from './pages/Match'
 import { Chat } from './pages/Chat'
 import { Chats } from './pages/Chats'
-import { PhotoVerification } from './pages/PhotoVerification'
-import { Admin } from './pages/Admin'
 import { EmptyState } from './components/ui'
 import { useScreenScroll } from './lib/scrollMemory'
+import { Privacy } from './pages/Privacy'
+
+const Admin = lazy(() => import('./pages/Admin').then(module => ({ default: module.Admin })))
+const CreatePlan = lazy(() => import('./pages/CreatePlan').then(module => ({ default: module.CreatePlan })))
+const PhotoVerification = lazy(() => import('./pages/PhotoVerification').then(module => ({ default: module.PhotoVerification })))
 
 const links = [{ to: '/home', text: 'Главная', icon: HomeIcon }, { to: '/catalog', text: 'Найти', icon: Compass }, { to: '/plans', text: 'Мои планы', icon: Heart }, { to: '/inspiration', text: 'Вдохновение', icon: ArrowUpRight }, { to: '/chats', text: 'Чаты', icon: MessageCircle }]
 
@@ -70,14 +72,15 @@ export default function App() {
       <Route element={<ProfileSettingsFrame />}>
         <Route path="/profile" element={null} />
         <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/settings/photo-verification" element={<PhotoVerification />} />
+        <Route path="/settings/photo-verification" element={<Suspense fallback={<p role="status">Загружаем проверку фото…</p>}><PhotoVerification /></Suspense>} />
         <Route path="/settings/blocked" element={<BlockedPage />} />
-        <Route path="/admin" element={<Admin />} />
+        <Route path="/settings/privacy" element={<Privacy />} />
+        <Route path="/admin" element={<Suspense fallback={<p role="status">Загружаем кабинет…</p>}><Admin /></Suspense>} />
       </Route>
       <Route path="/home" element={<Home />} />
       <Route path="/catalog" element={<Catalog />} />
       <Route path="/people/:planId" element={<People key={pathname} />} />
-      <Route path="/create" element={<CreatePlan key={pathname + search} />} />
+      <Route path="/create" element={<Suspense fallback={<p role="status">Загружаем форму…</p>}><CreatePlan key={pathname + search} /></Suspense>} />
       <Route path="/plans" element={<MyPlans />} />
       <Route path="/inspiration" element={<Inspiration />} />
       <Route path="/chats" element={<Chats />} />

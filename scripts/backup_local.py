@@ -62,6 +62,9 @@ def main():
             "Сначала останови API и единственный bot/worker; затем укажи --writers-stopped"
         )
     settings = load_settings()
+    from poidem.services.erasure_recovery import reference
+
+    erasure_reference = reference(settings)
     allowed_media = backup_media_keys(settings)
     root = ROOT / ".local" / "backups"
     root.mkdir(parents=True, exist_ok=True)
@@ -88,6 +91,7 @@ def main():
     media_root = settings.media_root.resolve()
     with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as target:
         target.write(dump, "database.dump")
+        target.writestr("erasure-reference.json", json.dumps(erasure_reference))
         for photo in media_root.glob("*.jpg"):
             if (
                 photo.name in allowed_media
@@ -122,7 +126,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (RuntimeError, OSError, zipfile.BadZipFile):
+    except Exception:  # noqa: BLE001 -- environment/key failures must not expose values
         raise SystemExit(
             "Резервная копия не завершена; не считайте оставшиеся файлы проверенной копией"
         ) from None

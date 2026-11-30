@@ -14,3 +14,12 @@ test-results/
 tests/
 .env
 .env.*
+**/.env*
+**/*.pem
+**/*.key
+**/id_ed25519*
+**/id_rsa*
+**/upload_ed25519
+**/*-upload_ed25519
+**/*backup-identity*
+**/.ssh/

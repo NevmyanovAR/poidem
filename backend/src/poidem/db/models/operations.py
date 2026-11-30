@@ -40,6 +40,7 @@ class AdminAuditLog(IdentityMixin, Base):
     old_status: Mapped[str | None] = mapped_column(Text)
     new_status: Mapped[str | None] = mapped_column(Text)
     reason_code: Mapped[str] = mapped_column(Text)
+    context_data: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     request_id: Mapped[uuid.UUID]
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

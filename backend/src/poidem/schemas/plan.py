@@ -12,7 +12,7 @@ from pydantic import (
     model_validator,
 )
 
-from poidem.schemas.place import CheckedPlace
+from poidem.schemas.place import CheckedPlace, normalize_free_place
 
 
 class PlanFields(BaseModel):
@@ -28,16 +28,9 @@ class PlanFields(BaseModel):
 
     @model_validator(mode="after")
     def structured_place(self):
-        if (self.place_name is None) != (self.place_address is None):
-            raise ValueError("Укажи название места и адрес")
-        if self.place_name is not None:
-            self.place_name = " ".join(self.place_name.split())
-            self.place_address = " ".join(self.place_address.split())
-            self.place = f"{self.place_name} · {self.place_address}"
-        if "\x00" in self.place or any(0xD800 <= ord(char) <= 0xDFFF for char in self.place):
-            raise ValueError("Укажи место без неподдерживаемых символов")
-        if not self.place.strip():
-            raise ValueError("Укажи место встречи")
+        self.place_name, self.place_address, self.place = normalize_free_place(
+            self.place_name, self.place_address, self.place
+        )
         return self
 
     selected_place_id: uuid.UUID | None = None

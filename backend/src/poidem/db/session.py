@@ -23,7 +23,12 @@ class Database:
         self.sessions = async_sessionmaker(
             self.engine,
             expire_on_commit=False,
-            info={"positive_impressions_threshold": settings.positive_impressions_threshold},
+            info={
+                "settings": settings,
+                "positive_impressions_threshold": settings.positive_impressions_threshold,
+                "late_cancellation_seconds": settings.late_cancellation_seconds,
+                "meeting_proposals_per_minute": settings.meeting_proposals_per_minute,
+            },
         )
 
     async def close(self) -> None:

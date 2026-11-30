@@ -65,6 +65,26 @@ class Settings(BaseSettings):
     login_requests_per_minute: int = Field(default=30, ge=1, le=120)
     photo_requests_per_minute: int = Field(default=10, ge=1, le=60)
     chat_messages_per_minute: int = Field(default=30, ge=1, le=120)
+    late_cancellation_seconds: int = Field(default=7200, ge=0, le=86400)
+    meeting_proposals_per_minute: int = Field(default=3, ge=1, le=20)
+    erasure_journal_root: Path | None = None
+    erasure_journal_key: SecretStr | None = Field(default=None, repr=False)
+    erasure_hold_key: SecretStr | None = Field(default=None, repr=False)
+    erasure_journal_external_ready: bool = False
+    erasure_journal_ssh_config: Path | None = None
+    erasure_journal_ssh_host: str = "poidem-journal"
+
+    @field_validator(
+        "erasure_journal_root",
+        "erasure_journal_key",
+        "erasure_hold_key",
+        "erasure_journal_ssh_config",
+        mode="before",
+    )
+    @classmethod
+    def blank_erasure_setting(cls, value):
+        return None if value == "" else value
+
     telegram_bot_username: str = "ShallWeGoo_bot"
     notifications_enabled: bool = True
     photo_verification_enabled: bool = False

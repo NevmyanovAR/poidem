@@ -30,6 +30,22 @@ async function setup(page: Page, admin = false) {
   return state
 }
 
+test('slow initial authorization cannot overwrite the first profile edits', async ({ page }) => {
+  await setup(page)
+  let release!: () => void
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v1/auth/telegram', async route => { await waiting; await route.fallback() })
+  await launch(page, '/profile')
+  const name = page.getByRole('textbox', { name: 'Твоё имя', exact: true })
+  await expect(name).toBeDisabled()
+  release()
+  await expect(name).toBeEnabled()
+  await name.fill('Первое несохранённое имя')
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+  await page.getByRole('button', { name: 'Назад', exact: true }).click()
+  await expect(name).toHaveValue('Первое несохранённое имя')
+})
+
 test('settings preserve unsaved fields, interests, photo and step only in memory', async ({ page }) => {
   await setup(page)
   let writes = 0
@@ -98,18 +114,17 @@ test('blocked-list loading failure, retry, failed unblock and empty state stay l
   await expect(page.getByText('Заблокированных пользователей нет', { exact: true })).toBeVisible()
 })
 
-test('account removal stays confirmed, handles B13 and preserves its original API', async ({ page }) => {
+test('account removal uses the moderated request flow and never calls direct DELETE', async ({ page }) => {
   const state = await setup(page)
   await launch(page, '/settings')
-  await page.getByRole('button', { name: 'Удалить аккаунт', exact: true }).click()
+  await page.getByRole('button', { name: 'Запросить удаление аккаунта', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Отправим заявку модератору')
+  await expect(dialog).toContainText('14 дней')
   expect(state.deleteAccount).toBe(false)
-  await page.getByRole('dialog').getByRole('button', { name: 'Удалить аккаунт', exact: true }).click()
-  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('совместная история')
-  await expect(page).toHaveURL(/\/settings/)
-  state.deleteRefused = false
-  await page.getByRole('dialog').getByRole('button', { name: 'Удалить аккаунт', exact: true }).click()
-  await expect(page).toHaveURL('/')
-  await expect(page.getByRole('heading', { name: /Всё начинается/ })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(/settings/)
 })
 
 test('moderation link follows server role and returns to settings', async ({ page }) => {

@@ -9,6 +9,13 @@ const venue: CheckedPlace = { provider: 'local', provider_place_id: '00000000-00
 const manyPlaces = Array.from({ length: 10 }, (_, index) => ({ ...venue, name: `Общественное кафе ${index + 1}`, provider_place_id: `00000000-0000-4000-8000-${String(index + 3201).padStart(12, '0')}` }))
 const selectionId = '00000000-0000-4000-8000-000000003001'
 const tomorrow = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+const categoryCases = [
+  { label: 'Искусство', code: 'art', image: '/images/categories/art.webp' },
+  { label: 'Кофе и еда', code: 'food', image: '/images/categories/food.webp' },
+  { label: 'Прогулки', code: 'walks', image: '/images/categories/walks.webp' },
+  { label: 'Впечатления', code: 'experiences', image: '/images/categories/experiences.webp' },
+  { label: 'Спорт', code: 'sport', image: '/images/categories/sport.webp' },
+]
 const initialPlan = (own = true) => ({
   id: own ? '00000000-0000-4000-8000-000000001001' : '00000000-0000-4000-8000-000000002001',
   author: { id: own ? actor : other, name: own ? 'Синтетический автор' : 'Синтетический участник' },
@@ -62,7 +69,7 @@ async function api(page: Page, options: { own?: TestPlan[]; catalog?: TestPlan[]
       const fields = request.postDataJSON()
       state.keys.push(request.headers()['idempotency-key'])
       state.creations++; state.used++
-      const plan = { ...initialPlan(), ...fields, id: crypto.randomUUID(), publication_status: 'draft', venue: fields.selected_place_id ? venue : null, selected_place_id: fields.selected_place_id ?? null, place_status: fields.selected_place_id ? 'catalogue' : 'unselected', allowed_actions: ['edit', 'cancel', 'publish'] }
+      const plan = { ...initialPlan(), ...fields, image: categoryCases.find(item => item.code === fields.category_code)?.image ?? '/fallback.svg', id: crypto.randomUUID(), publication_status: 'draft', venue: fields.selected_place_id ? venue : null, selected_place_id: fields.selected_place_id ?? null, place_status: fields.selected_place_id ? 'catalogue' : 'unselected', allowed_actions: ['edit', 'cancel', 'publish'] }
       state.own.unshift(plan)
       return json({ plan }, 201)
     }
@@ -96,6 +103,50 @@ async function fillPlan(page: Page) {
   await page.locator('input[name=time]').fill('18:30')
   await page.getByRole('button', { name: 'Посмотреть план', exact: true }).click()
 }
+
+for (const category of categoryCases) {
+  test(`category ${category.code} keeps its code and supplied cover through creation and publication`, async ({ page }) => {
+    const state = await api(page)
+    await launch(page, '/create')
+    await expect(page.locator('select[name=category] option')).toHaveText(categoryCases.map(item => item.label))
+    await page.locator('select[name=category]').selectOption({ label: category.label })
+    const image = page.locator('.create-mood-image')
+    await expect(image).toHaveAttribute('src', category.image)
+    const asset = await page.request.get(category.image)
+    expect(asset.ok()).toBe(true)
+    expect(asset.headers()['content-type']).toContain('image/webp')
+    await fillPlan(page)
+    await page.getByRole('button', { name: 'Сохранить план', exact: true }).click()
+    await expect(page).toHaveURL(/\/plans/)
+    await expect(page.locator('.record-draft')).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    expect(state.own[0].category_code).toBe(category.code)
+    await page.getByRole('button', { name: 'Опубликовать', exact: true }).click()
+    await expect(page.locator('.record-own img').first()).toHaveAttribute('src', category.image)
+    expect(state.own[0].publication_status).toBe('published')
+  })
+}
+
+test('all five category filters show the matching real API cover without mobile overflow', async ({ page }, info) => {
+  test.setTimeout(120000)
+  const catalog = categoryCases.map((item, index) => ({ ...initialPlan(false), id: `00000000-0000-4000-8000-${String(index+1).padStart(12, '0')}`, title: `Категория ${item.label}`, category_code: item.code, image: item.image }))
+  await api(page, { catalog })
+  await launch(page, '/catalog')
+  for (const width of [320,360,390,430,1366,1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const category of categoryCases) {
+      await page.getByRole('button', { name: category.label, exact: true }).click()
+      await expect(page.locator('.plan-card')).toHaveCount(1)
+      const image = page.locator('.plan-card img').first()
+      await expect(image).toHaveAttribute('src', category.image)
+      await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1)
+    }
+    await page.getByRole('button', { name: 'Все планы', exact: true }).click()
+    await expect(page.locator('.plan-card')).toHaveCount(5)
+    if (width === 390) await page.screenshot({ path: info.outputPath('five-categories-390.png'), fullPage: true })
+  }
+})
 
 test('server content rejection shows its reason, keeps the form and spends no quota', async ({ page }) => {
   const state = await api(page, { rejectContent: true })
@@ -208,8 +259,12 @@ test('free fields save and publish even if legacy catalogue is unavailable', asy
   await launch(page, '/create')
   await fillPlan(page)
   await page.getByRole('button', { name: 'Сохранить план', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Опубликовать', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Опубликовать', exact: true }).click()
+  await expect(page).toHaveURL('/plans', { timeout: 15000 })
+  await expect(page.locator('.record-draft')).toBeVisible({ timeout: 15000 })
+  await page.evaluate(() => document.fonts.ready)
+  const publish = page.getByRole('button', { name: 'Опубликовать', exact: true })
+  await expect(publish).toBeEnabled()
+  await publish.click()
   await expect(page.getByText('Опубликован', { exact: true })).toBeVisible()
   expect(state.searches).toEqual([])
   expect(state.resolutions).toEqual([])

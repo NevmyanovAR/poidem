@@ -1,6 +1,7 @@
 """Production env: hidden input, no overwrite, validation without printing values."""
 
 import argparse
+import base64
 import getpass
 import json
 import os
@@ -36,8 +37,8 @@ def domain(value):
     if (
         len(value) > 253
         or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", value)
-        or value.endswith((".invalid", ".localhost", ".test", ".example"))
-        or value in {"example.com", "example.org", "example.net"}
+        or value.endswith((".invalid", ".localhost", ".test", ".example", ".trycloudflare.com"))
+        or value in {"example.com", "example.org", "example.net", "trycloudflare.com"}
     ):
         raise ValueError("Set a real ASCII domain (punycode for IDN)")
     return value
@@ -134,6 +135,8 @@ def main():
         )
         for key in ("POSTGRES_PASSWORD", "POSTGRES_APP_PASSWORD", "POSTGRES_MIGRATION_PASSWORD"):
             values[key] = secrets.token_hex(32)
+        for key in ("ERASURE_JOURNAL_KEY", "ERASURE_HOLD_KEY"):
+            values[key] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
         validate(values)
         os.umask(0o077)
         with ENV.open("x", encoding="utf-8", newline="\n") as stream:

@@ -11,6 +11,7 @@ from pathlib import Path
 import uvicorn
 from alembic import command
 from alembic.config import Config
+from cryptography.fernet import Fernet
 from poidem.db import models  # noqa: F401
 from poidem.db.base import Base
 from poidem.logging import configure_logging
@@ -45,8 +46,14 @@ def clear_test_data():
 
 
 clear_test_data()
+temporary_root = root / ".local" / "browser-auth"
+if not temporary_root.resolve().is_relative_to(root.resolve()):
+    raise RuntimeError("Test temporary directory must remain inside the workspace")
+temporary_root.mkdir(parents=True, exist_ok=True)
 
-with tempfile.TemporaryDirectory(prefix="poidem-browser-test-") as media:
+with tempfile.TemporaryDirectory(
+    prefix="poidem-browser-test-", dir=temporary_root
+) as temporary:
     os.environ.update(
         {
             "DATABASE_URL": runtime.render_as_string(hide_password=False),
@@ -57,9 +64,20 @@ with tempfile.TemporaryDirectory(prefix="poidem-browser-test-") as media:
             "TRUSTED_HOSTS": '["127.0.0.1","localhost"]',
             "SESSION_COOKIE_SECURE": "false",
             "SESSION_COOKIE_SAMESITE": "lax",
-            "MEDIA_ROOT": media,
+            "MEDIA_ROOT": str(Path(temporary) / "media"),
+            "ERASURE_JOURNAL_ROOT": str(Path(temporary) / "journal"),
+            "ERASURE_JOURNAL_KEY": Fernet.generate_key().decode(),
+            "ERASURE_HOLD_KEY": Fernet.generate_key().decode(),
+            "ERASURE_JOURNAL_EXTERNAL_READY": "false",
+            "PHOTO_VERIFICATION_ENABLED": "false",
+            "PHOTO_VERIFICATION_POLICY_APPROVED": "false",
+            "DGIS_API_KEY": "",
+            "DGIS_STORAGE_APPROVED": "false",
         }
     )
+    from poidem.services.erasure_journal import initialize
+
+    initialize(Settings())
     configure_logging()
     try:
         uvicorn.run(
