@@ -408,8 +408,9 @@ async def match_dto(session, actor, entry):
             else None
         )
         user = await session.get(User, user_id)
-        participants.append(ParticipantDTO(role=role, profile=profile,
-                                           deleted=bool(user and user.erased_at)))
+        participants.append(
+            ParticipantDTO(role=role, profile=profile, deleted=bool(user and user.erased_at))
+        )
     return MatchDTO(
         id=entry.id,
         plan_id=plan.id,

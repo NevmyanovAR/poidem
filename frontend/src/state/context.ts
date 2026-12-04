@@ -25,6 +25,7 @@ export interface AppContextValue {
   toast: string
   notify: (text: string) => void
   saveProfile: (profile: Profile, file?: File | null) => Promise<boolean>
+  profileError: string
   busy: boolean
   deleteAccount: () => Promise<boolean>
   retryAuthorization: () => Promise<void>

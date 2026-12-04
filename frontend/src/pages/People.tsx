@@ -64,8 +64,9 @@ export function People() {
         <div className="person-response">
         {plan.own ? <Link className="button button-outline invite-button" to="/plans">Управлять планом</Link> : <>
           {capacity.ownResponseId ? <div className="waiting-panel"><span className="eyebrow">Ожидает ответа</span><p>Автор увидит твою анкету и сможет принять или отклонить отклик</p><Link className="button button-outline" to="/plans?tab=outgoing">Мои отклики</Link></div> : <button type="button" className="button button-primary invite-button" disabled={busy || !capacity.canRespond} onClick={async () => {
-            const response = await respond(plan, requestKey.current)
-            if (response) await reload()
+            await respond(plan, requestKey.current)
+            // Не повторяем команду: перечитываем доступность и после отказа сервера.
+            await reload()
           }}>{busy ? 'Отправляем…' : 'Пойдём?'}<Heart size={18} /></button>}
           {!capacity.canRespond && !capacity.ownResponseId && <p className="small-note">{capacity.remaining === 0 ? 'На план уже ожидают ответа 15 человек' : 'Сейчас откликнуться на этот план нельзя'}</p>}
           {capacity.count > 0 && <p className="small-note">Ожидают ответа: {capacity.count} из {capacity.maximum}</p>}

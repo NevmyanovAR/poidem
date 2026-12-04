@@ -1,4 +1,4 @@
-"""D61: минимальные административные проекции. Личные фото/переписки/отзывы не выдаются."""
+"""Administrative projections; current profile photos require the users permission."""
 
 import base64
 import hashlib
@@ -13,6 +13,7 @@ from poidem.db.models import (
     AdminAuditLog,
     Category,
     Match,
+    Photo,
     Plan,
     PlanResponse,
     Profile,
@@ -20,6 +21,42 @@ from poidem.db.models import (
     User,
 )
 from poidem.services import admin_permissions
+
+
+def current_photo_id():
+    from poidem.services.plans import VISIBLE_MODERATION
+
+    return (
+        select(Photo.id)
+        .join(Profile, Profile.photo_id == Photo.id)
+        .where(
+            Profile.user_id == User.id,
+            Photo.owner_id == User.id,
+            User.account_status.in_(("active", "blocked")),
+            Profile.moderation_status.in_(VISIBLE_MODERATION),
+            Photo.processing_status == "ready",
+            Photo.moderation_status.in_(VISIBLE_MODERATION),
+        )
+        .correlate(User)
+        .scalar_subquery()
+    )
+
+
+def photo_url(identity, photo_id):
+    return f"/api/v1/admin/users/{identity}/photo/{photo_id}" if photo_id else None
+
+
+async def user_photo(session, actor, identity, photo_id):
+    await admin_permissions.require(session, actor, "users")
+    photo = await session.scalar(
+        select(Photo).where(
+            Photo.id == photo_id,
+            Photo.id == select(current_photo_id()).where(User.id == identity).scalar_subquery(),
+        )
+    )
+    if photo is None:
+        raise AppError(404, "ADMIN_PHOTO_NOT_FOUND", "Фотография сейчас недоступна")
+    return photo
 
 
 def scalar_count(model, condition):
@@ -115,6 +152,7 @@ async def users(
         Profile.moderation_status,
         plans,
         pairs,
+        current_photo_id(),
     ).outerjoin(Profile, Profile.user_id == User.id)
     if q:
         try:
@@ -159,6 +197,7 @@ async def users(
                 "profile_state": row[4] or "missing",
                 "plans": row[5],
                 "matches": row[6],
+                "photo_url": photo_url(row[0], row[7]),
             }
             for row in rows
         ],
@@ -171,20 +210,21 @@ async def user_detail(session, actor, identity):
     await admin_permissions.require(session, actor, "users")
     row = (
         await session.execute(
-            select(User, Profile.name, Profile.moderation_status)
+            select(User, Profile.name, Profile.moderation_status, current_photo_id())
             .outerjoin(Profile, Profile.user_id == User.id)
             .where(User.id == identity)
         )
     ).first()
     if not row:
         raise AppError(404, "ADMIN_USER_NOT_FOUND", "Пользователь не найден")
-    user, name, profile_state = row
+    user, name, profile_state, photo_id = row
     return {
         "id": user.id,
         "name": name,
         "state": user.account_status,
         "created_at": user.created_at,
         "profile_state": profile_state or "missing",
+        "photo_url": photo_url(user.id, photo_id),
         "plans": await session.scalar(
             select(func.count()).select_from(Plan).where(Plan.author_id == identity)
         ),

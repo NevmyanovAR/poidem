@@ -7,6 +7,7 @@ import { EmptyState } from '../components/ui'
 import { SafetyMenu } from '../components/SafetyMenu'
 import { matchPartner, matchPartnerDeleted } from '../lib/recordActions'
 import type { ChatMessage, ChatState } from '../types'
+import { ApiError } from '../api/client'
 
 function mergeMessages(previous: ChatMessage[], next: ChatMessage[]) {
   const byId = new Map(previous.map(message => [message.id, message]))
@@ -35,6 +36,7 @@ function ChatConversation({ id }: { id: string }) {
   const [draft, setDraft] = useState(''), [error, setError] = useState('')
   const [sendError, setSendError] = useState('')
   const [sending, setSending] = useState(false), [olderLoading, setOlderLoading] = useState(false)
+  const sendingNow = useRef(false)
   const live = useRef(false), initialized = useRef(false), latest = useRef(0), polling = useRef(false), lastRead = useRef(0)
   const list = useRef<HTMLDivElement>(null), pending = useRef<{ id: string; text: string } | null>(null)
   const atBottom = () => !list.current || list.current.scrollHeight - list.current.scrollTop - list.current.clientHeight < 80
@@ -105,17 +107,22 @@ function ChatConversation({ id }: { id: string }) {
     {!!state?.unreadCount && <button className="text-link" type="button" onClick={() => { scrollBottom(); void refresh() }}>Новых сообщений: {state.unreadCount}</button>}
     <form className="chat-compose" onSubmit={async event => {
       event.preventDefault()
-      if (sending || !state?.canSend || !draft.trim() || draft.length > 2000) return
+      if (sendingNow.current || sending || !state?.canSend || !draft.trim() || draft.length > 2000) return
       const request = pending.current?.text === draft ? pending.current : { id: crypto.randomUUID(), text: draft }
       pending.current = request
-      setSending(true); setSendError('')
+      sendingNow.current = true; setSending(true); setSendError('')
       try {
         const message = await sendMessage(id, request.text, request.id)
         if (!live.current) return
         setMessages(previous => mergeMessages(previous, [message])); setDraft(''); pending.current = null
         scrollBottom(); await refresh()
-      } catch (reason) { if (live.current) setSendError(reason instanceof Error ? reason.message : 'Не удалось отправить. Повтори отправку') }
-      finally { if (live.current) setSending(false) }
+      } catch (reason) {
+        if (live.current) {
+          setSendError(reason instanceof Error ? reason.message : 'Не удалось отправить. Повтори отправку')
+          if (reason instanceof ApiError && [403, 409].includes(reason.status)) await refresh()
+        }
+      }
+      finally { sendingNow.current = false; if (live.current) setSending(false) }
     }}>
       <label htmlFor="chat-text" className="small-note">Сообщение</label>
       <textarea id="chat-text" value={draft} maxLength={2000} rows={3} disabled={!state?.canSend || sending} placeholder="Напиши что-нибудь…" onChange={event => setDraft(event.target.value)} />

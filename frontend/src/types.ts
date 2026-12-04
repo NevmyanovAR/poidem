@@ -4,10 +4,10 @@ export type Category = 'Все планы' | 'Искусство' | 'Кофе и
 
 // A verified state may only come from an authenticated backend response.
 export type AuthorizationState =
-  | { status: 'unverified' }
+  | { status: 'unverified'; code?: string }
   | { status: 'checking' }
   | { status: 'verified'; userId: string; verifiedAt: string }
-  | { status: 'error'; message: string }
+  | { status: 'error'; message: string; code?: string; httpStatus?: number }
 
 // The two moderation stages are deliberately unspecified until product clarification.
 export interface ModerationState {

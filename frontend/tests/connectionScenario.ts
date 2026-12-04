@@ -12,7 +12,7 @@ export const publicProfile = (id: string) => ({ name: id === author ? 'Тест�
   bio: 'Синтетическая анкета только для автоматизированного теста', interests: ['Искусство', 'Кофе', 'Прогулки'], photo: { url: '/images/gallery.jpeg' } })
 type Attempt = { id: string; status: 'waiting' | 'rejected' | 'accepted' | 'closed'; version: number; displayStatus?: 'waiting' | 'expired' | 'accepted' | 'rejected' | 'closed'; createdAt?: string; responderId?: string }
 
-export function scenario(options: { full?: boolean; matched?: boolean; noUsername?: boolean; archived?: boolean; long?: boolean; expired?: boolean; historyPageSize?: number } = {}) {
+export function scenario(options: { full?: boolean; matched?: boolean; noUsername?: boolean; archived?: boolean; long?: boolean; expired?: boolean; historyPageSize?: number; image?: string; categoryCode?: string } = {}) {
   const profileFor = (id: string) => ({ ...publicProfile(id), ...(options.long ? { name: publicProfile(id).name.repeat(3).slice(0, 60), bio: 'Длинное описание только для браузерной проверки '.repeat(5), interests: ['Длительное название интереса'.repeat(3), 'Кино', 'Прогулки'] } : {}) })
   const planTime = options.expired ? new Date(Date.now() - 3600000).toISOString() : startsAt
   const recordedAt = new Date().toISOString()
@@ -21,9 +21,9 @@ export function scenario(options: { full?: boolean; matched?: boolean; noUsernam
     messages: [] as { id: string; sequence: number; senderId: string; text: string; client_id: string; created_at: string }[],
     reads: new Map<string, number>(), messageKeys: [] as string[] }
   const plan = (viewer: string) => ({ id: planId, author: { id: author, name: profileFor(author).name },
-    title: options.long ? 'Достопримечательности'.repeat(4).slice(0, 80) : 'Тестовый вечер в галерее', category_code: 'art', description: 'Синтетический план браузерного теста',
+    title: options.long ? 'Достопримечательности'.repeat(4).slice(0, 80) : 'Тестовый вечер в галерее', category_code: options.categoryCode ?? 'art', description: 'Синтетический план браузерного теста',
     starts_at: planTime, time_zone: 'Europe/Moscow', place: options.long ? 'Длинный адрес встречи '.repeat(7).slice(0, 160) : 'Тестовая галерея', publication_status: state.matched ? 'closed' : 'published',
-    moderation_status: 'not_submitted', created_at: startsAt, version: state.matched ? 3 : 2, image: '/images/gallery.jpeg', own: viewer === author, archived: state.archived,
+    moderation_status: 'not_submitted', created_at: startsAt, version: state.matched ? 3 : 2, image: options.image ?? '/images/gallery.jpeg', own: viewer === author, archived: state.archived,
     allowed_actions: viewer === author && !state.archived && !state.matched && !state.attempts.length ? ['edit', 'cancel'] : [] })
   const response = (attempt: Attempt, viewer: string) => {
     const display = attempt.displayStatus ?? (attempt.status === 'waiting' && options.expired ? 'expired' : attempt.status)

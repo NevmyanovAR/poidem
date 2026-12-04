@@ -15,7 +15,7 @@ CATEGORIES = {
 }
 REASONS = {
     "moderation_access_revoked": "Подписка или полномочия модерации отозваны",
-    "moderation_digest_obsolete": "Сводка относится к другому дню",
+    "moderation_digest_obsolete": "Утренний снимок сводки отсутствует или устарел",
     "moderation_queue_empty": "Открытых задач больше нет",
     "moderation_task_closed": "Срочное обращение уже рассмотрено",
     "account_erased": "Аккаунт получателя удалён по его заявке",
@@ -62,6 +62,7 @@ SUPPRESSION_CODES = tuple(
 READ_ACTIONS = (
     "admin_analytics_read",
     "admin_user_read",
+    "admin_user_photo_read",
     "admin_plan_read",
     "place_list",
     "place_check_list",

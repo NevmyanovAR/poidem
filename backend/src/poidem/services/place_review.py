@@ -85,9 +85,12 @@ async def decide(session, actor, identity, payload, request_id):
             old_status=previous,
             new_status=payload.decision,
             reason_code=payload.reason if payload.decision == "unconfirmed" else "checked_in_ui",
-            context_data={"place_revision": plan.place_revision,
-                          "name": plan.place_name, "address": plan.place_address,
-                          "legacy_place": plan.place if plan.place_name is None else None},
+            context_data={
+                "place_revision": plan.place_revision,
+                "name": plan.place_name,
+                "address": plan.place_address,
+                "legacy_place": plan.place if plan.place_name is None else None,
+            },
             request_id=request_id,
         )
     )

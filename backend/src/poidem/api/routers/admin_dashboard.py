@@ -2,7 +2,7 @@ import uuid
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -133,6 +133,34 @@ async def user_detail(
         session, actor, "admin_user_read", f"user:{identity}", request_id(request)
     )
     return result
+
+
+@router.get("/admin/users/{identity}/photo/{photo_id}")
+async def user_photo(
+    identity: uuid.UUID,
+    photo_id: uuid.UUID,
+    actor: Authenticated,
+    session: Session,
+    request: Request,
+):
+    photo = await admin_dashboard.user_photo(session, actor, identity, photo_id)
+    content = await candidates.photo_content(photo, request.app.state.settings)
+    await admin_dashboard.audit(
+        session,
+        actor,
+        "admin_user_photo_read",
+        f"user:{identity}",
+        request_id(request),
+    )
+    return Response(
+        content,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "no-store",
+            "Vary": "Cookie",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/admin/plans")

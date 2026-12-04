@@ -191,6 +191,7 @@ async def deletion_preview(actor: Authenticated, session: Session):
 @router.delete("/me/profile")
 async def remove_account(actor: WriteActor, request: Request, session: Session):
     raise AppError(
-        409, "ERASURE_REQUEST_REQUIRED",
+        409,
+        "ERASURE_REQUEST_REQUIRED",
         "Отправь заявку на удаление аккаунта в настройках — её исполнит модератор",
     )

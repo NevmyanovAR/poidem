@@ -1,4 +1,10 @@
 /* D61: отдельная область управления; пользовательские страницы не затрагиваются. */
+.admin-user-cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.admin-user-cell > div { min-width: 0; }
+.admin-workspace .admin-user-photo { width: 48px; height: 58px; flex: 0 0 48px; min-height: 44px; border-radius: 8px; overflow: hidden; }
+.admin-user-photo .person-photo-placeholder { gap: 0; padding: 4px; }
+.admin-user-photo .person-photo-placeholder > span { display: none; }
+.admin-user-photo .person-photo-placeholder svg { width: 24px; height: 24px; }
 /* Details use the same palette and controls outside the list's scroll context. */
 .admin-drawer.admin-workspace { position: fixed; inset: var(--admin-drawer-top, 0px) 0 auto auto; margin: 0; width: min(620px, 100vw); max-width: none; height: var(--admin-drawer-height, 100dvh); max-height: none; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 0; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0; background: var(--wine); color: var(--cream); overflow: hidden; }
 .admin-drawer::backdrop { background: var(--backdrop); }

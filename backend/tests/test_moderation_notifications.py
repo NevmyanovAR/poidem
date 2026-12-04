@@ -81,7 +81,7 @@ def setup(members, clients, engine, settings):
     return staff
 
 
-def test_daily_moscow_clock_catchup_and_restart_deduplication(
+def test_daily_moscow_clock_and_restart_deduplication(
     members, clients, migration_engine, bot_settings, clock
 ):
     setup(members, clients, migration_engine, bot_settings)
@@ -123,7 +123,7 @@ def test_daily_moscow_clock_catchup_and_restart_deduplication(
             )
             == 1
         )
-    clock[0] += timedelta(days=3)
+    clock[0] = (clock[0] + timedelta(days=3)).replace(hour=10, minute=0)
     run(bot_settings, schedule)
     with migration_engine.connect() as conn:
         assert (
@@ -205,6 +205,78 @@ def test_empty_queues_do_not_generate_digest(clients, migration_engine, bot_sett
         assert not await worker.run_once()
 
     run(bot_settings, check)
+
+
+def test_empty_morning_is_recorded_and_later_tasks_wait_until_tomorrow(
+    members, clients, migration_engine, bot_settings, clock
+):
+    staff = staff_member(clients, migration_engine)
+    enable(staff)
+    clock[0] = datetime(2027, 1, 12, 10, 0, tzinfo=ZoneInfo("Europe/Moscow"))
+
+    async def schedule(db, bot, handler, worker):
+        await handler.process(message(78001, 303))
+        async with db.sessions() as session:
+            await service.schedule(session, bot_settings)
+
+    run(bot_settings, schedule)
+    clock[0] += timedelta(hours=2)
+    request_removal(members[0])
+    run(bot_settings, schedule)
+    with migration_engine.connect() as conn:
+        assert not conn.scalar(
+            select(NotificationJob.id).where(NotificationJob.kind == service.DAILY)
+        )
+    clock[0] = (clock[0] + timedelta(days=1)).replace(hour=10)
+    run(bot_settings, schedule)
+    clock[0] += timedelta(minutes=5)
+    request_removal(members[1])
+    run(bot_settings, schedule)
+
+    async def send(db, bot, handler, worker):
+        for _ in range(3):
+            await worker.run_once()
+        assert len(bot.sent) == 1
+        assert "Удаление аккаунтов: 1" in bot.sent[0]["text"]
+        assert "Всего: 1" in bot.sent[0]["text"]
+        assert "Проверка фото: 0" not in bot.sent[0]["text"]
+
+    run(bot_settings, send)
+
+
+def test_late_unknown_morning_skips_new_daily_tasks(
+    members, clients, migration_engine, bot_settings, clock
+):
+    setup(members, clients, migration_engine, bot_settings)
+    clock[0] = datetime(2027, 1, 12, 10, 1, tzinfo=ZoneInfo("Europe/Moscow"))
+
+    async def check(db, *_):
+        async with db.sessions() as session:
+            await service.schedule(session, bot_settings)
+
+    run(bot_settings, check)
+    with migration_engine.connect() as conn:
+        assert not conn.scalar(
+            select(NotificationJob.id).where(NotificationJob.kind == service.DAILY)
+        )
+
+
+def test_disabled_or_changed_photo_policy_does_not_count_verification_tasks(ready, bot_settings):
+    from test_photo_verification import sent
+
+    sent(ready)
+
+    async def verify(db, *_):
+        async with db.sessions() as session:
+            assert (await service.counters(session, settings=bot_settings))["photos"] == 1
+            off = bot_settings.model_copy(update={"photo_verification_enabled": False})
+            assert (await service.counters(session, settings=off))["photos"] == 0
+            changed = bot_settings.model_copy(
+                update={"photo_verification_consent_version": "different-policy"}
+            )
+            assert (await service.counters(session, settings=changed))["photos"] == 0
+
+    run(bot_settings, verify)
 
 
 def test_restore_day_cannot_resend_a_digest(

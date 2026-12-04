@@ -1,6 +1,6 @@
 import { PlaceCheckCaption } from './PlaceCheckCaption'
-import { useEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
+import { useEffect, useId, useRef } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { ArrowLeft, ArrowRight, CalendarDays, MapPin, Sparkles } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { SafetyMenu } from './SafetyMenu'
@@ -48,8 +48,13 @@ export function EmptyState({ title, children, action, to }: { title: string; chi
   return <div className="empty-state"><div className="empty-art"><Glasses /></div><h2>{title}</h2><p>{children}</p><Link className="button button-primary" to={to}>{action}<ArrowRight size={18} /></Link></div>
 }
 
-export function Modal({ title, children, onClose, closeLabel = 'Понятно', className = '', decoration = true }: { title: string; children: ReactNode; onClose: () => void; closeLabel?: string; className?: string; decoration?: boolean }) {
+export function Modal({ title, children, onClose, closeLabel = 'Понятно', className = '', decoration = true, returnFocus }: { title: string; children: ReactNode; onClose: () => void; closeLabel?: string; className?: string; decoration?: boolean; returnFocus?: RefObject<HTMLElement | null> }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => dialog?.close() }, [])
-  return <dialog ref={ref} className={`modal ${className}`} onCancel={event => { event.preventDefault(); onClose() }} onClick={e => { if (e.target === e.currentTarget) onClose() }} aria-labelledby="modal-title"><div className="modal-content">{decoration && <Sparkles className="sky" size={30} />}<h2 id="modal-title">{title}</h2>{children}<button type="button" className="button button-primary" onClick={onClose}>{closeLabel}</button></div></dialog>
+  const titleId = useId()
+  useEffect(() => {
+    const dialog = ref.current, previous = returnFocus?.current ?? document.activeElement
+    dialog?.showModal()
+    return () => { dialog?.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true }) }
+  }, [returnFocus])
+  return <dialog ref={ref} className={`modal ${className}`} onCancel={event => { event.preventDefault(); onClose() }} onClick={e => { if (e.target === e.currentTarget) onClose() }} aria-labelledby={titleId}><div className="modal-content">{decoration && <Sparkles className="sky" size={30} />}<h2 id={titleId}>{title}</h2>{children}<button type="button" className="button button-primary" onClick={onClose}>{closeLabel}</button></div></dialog>
 }

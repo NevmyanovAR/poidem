@@ -12,8 +12,8 @@ const tomorrow = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
 const categoryCases = [
   { label: 'Искусство', code: 'art', image: '/images/categories/art.webp' },
   { label: 'Кофе и еда', code: 'food', image: '/images/categories/food.webp' },
-  { label: 'Прогулки', code: 'walks', image: '/images/categories/walks.webp' },
-  { label: 'Впечатления', code: 'experiences', image: '/images/categories/experiences.webp' },
+  { label: 'Прогулки', code: 'walks', image: '/images/categories/walks.webp', rendered: '/images/plan-covers/walks-cropped-v2.webp' },
+  { label: 'Впечатления', code: 'experiences', image: '/images/categories/experiences.webp', rendered: '/images/categories/experiences-evening-v2.webp' },
   { label: 'Спорт', code: 'sport', image: '/images/categories/sport.webp' },
 ]
 const initialPlan = (own = true) => ({
@@ -111,8 +111,8 @@ for (const category of categoryCases) {
     await expect(page.locator('select[name=category] option')).toHaveText(categoryCases.map(item => item.label))
     await page.locator('select[name=category]').selectOption({ label: category.label })
     const image = page.locator('.create-mood-image')
-    await expect(image).toHaveAttribute('src', category.image)
-    const asset = await page.request.get(category.image)
+    await expect(image).toHaveAttribute('src', category.rendered ?? category.image)
+    const asset = await page.request.get(category.rendered ?? category.image)
     expect(asset.ok()).toBe(true)
     expect(asset.headers()['content-type']).toContain('image/webp')
     await fillPlan(page)
@@ -122,7 +122,7 @@ for (const category of categoryCases) {
     await page.evaluate(() => document.fonts.ready)
     expect(state.own[0].category_code).toBe(category.code)
     await page.getByRole('button', { name: 'Опубликовать', exact: true }).click()
-    await expect(page.locator('.record-own img').first()).toHaveAttribute('src', category.image)
+    await expect(page.locator('.record-own img').first()).toHaveAttribute('src', category.rendered ?? category.image)
     expect(state.own[0].publication_status).toBe('published')
   })
 }
@@ -138,7 +138,7 @@ test('all five category filters show the matching real API cover without mobile 
       await page.getByRole('button', { name: category.label, exact: true }).click()
       await expect(page.locator('.plan-card')).toHaveCount(1)
       const image = page.locator('.plan-card img').first()
-      await expect(image).toHaveAttribute('src', category.image)
+      await expect(image).toHaveAttribute('src', category.rendered ?? category.image)
       await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1)
     }

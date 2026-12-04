@@ -1,3 +1,4 @@
+import { ReasonHint } from '../ReasonHint'
 import { useCallback, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppData } from '../../state/context'
@@ -76,7 +77,7 @@ export function ErasureQueue() {
     </DetailDrawer>}
     {action && detail && <Modal title={action === 'execute' ? `Удалить аккаунт «${detail.name}»?` : action === 'clarify' ? 'Запросить уточнение' : 'Передать администратору'} decoration={false} closeLabel="Отмена" onClose={() => { if (!busy) setAction(null) }}>
       {action === 'execute' ? <><p>Это необратимое действие. Будущие планы и встречи закроются, сессии будут отозваны, общая история — обезличена</p><p className="small-note">Закрытая карточка анкеты останется на 14 дней. Код аккаунта: {detail.user_id.slice(-8)}</p></> : <label className="field">Причина и необходимое действие<textarea value={reason} maxLength={500} onChange={event => setReason(event.target.value)} /></label>}
-      <button className="button button-primary" disabled={busy || action !== 'execute' && reason.trim().length < 3} onClick={() => void submit()}>{busy ? 'Выполняем…' : action === 'execute' ? 'Удалить аккаунт' : 'Отправить'}</button>{error && <p className="field-error" role="alert">{error}</p>}
+      {action !== 'execute' && <ReasonHint value={reason} />}<button className="button button-primary" disabled={busy || action !== 'execute' && reason.trim().length < 3} onClick={() => void submit()}>{busy ? 'Выполняем…' : action === 'execute' ? 'Удалить аккаунт' : 'Отправить'}</button>{error && <p className="field-error" role="alert">{error}</p>}
     </Modal>}
   </section>
 }

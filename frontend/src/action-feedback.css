@@ -1,0 +1,14 @@
+.action-reason {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-left: 2px solid var(--sky, #B8E4FF);
+  color: var(--sky, #B8E4FF);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.action-feedback-modal { max-width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.action-feedback-modal .modal-content { padding: 24px; }
+.action-feedback-modal .modal-content h2 { font-size: 30px; line-height: 1.15; }
+.action-feedback-modal .button { width: 100%; white-space: normal; margin-top: 12px; min-height: 48px; }
+.action-feedback-modal p { overflow-wrap: anywhere; }

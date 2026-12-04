@@ -18,6 +18,8 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppState>(emptyState)
   const [authorization, setAuthorization] = useState<AuthorizationState>({ status: 'checking' })
   const [busy, setBusy] = useState(false)
+  const writeFlight = useRef(false)
+  const [profileError, setProfileError] = useState('')
   const [toast, setToast] = useState('')
   const [publishedPlans, setPublishedPlans] = useState<PublishedPlan[]>([])
   const [dailyQuota, setDailyQuota] = useState<CreationQuota>(unavailableQuota)
@@ -54,7 +56,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
           setNavigationSummary(null)
           if (error instanceof ApiError && (error.status === 401 || error.code === 'AUTH_CONTEXT_CHANGED')) {
             setData(emptyState()); setPublishedPlans([]); setIncomingResponses([]); setOutgoingResponses([]); setMatches([])
-            setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified' })
+            setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
           }
         }
       }
@@ -93,7 +95,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         setConnectionsError(error instanceof Error ? error.message : 'Не удалось загрузить отклики')
         if (error instanceof ApiError && (error.status === 401 || error.code === 'AUTH_CONTEXT_CHANGED')) {
           setIncomingResponses([]); setOutgoingResponses([]); setMatches([])
-          setAuthorization({ status: 'unverified' })
+          setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
         }
       } finally { if (active.current && epoch === authEpoch.current) setConnectionsLoading(false) }
     })()
@@ -119,7 +121,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         setPublishedPlans([])
         setDailyQuota(unavailableQuota())
         if (error instanceof ApiError && error.status === 401) {
-          setData(emptyState()); setPublishedPlans([]); setAuthorization({ status: 'unverified' })
+          setData(emptyState()); setPublishedPlans([]); setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
         }
       } finally { if (active.current && epoch === authEpoch.current) setPlansLoading(false) }
     })()
@@ -135,7 +137,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   function report(error: unknown) {
     if (!active.current || closing.current) return
     if (error instanceof ApiError && error.status === 401) {
-      setData(emptyState()); setPublishedPlans([]); setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified' })
+      setData(emptyState()); setPublishedPlans([]); setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
     }
     notify(error instanceof Error ? error.message : 'Не удалось выполнить запрос')
   }
@@ -161,7 +163,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!active.current || closing.current || epoch !== authEpoch.current) return
       setData(emptyState())
-      setAuthorization({ status: 'error', message: error instanceof Error ? error.message : 'Вход недоступен' })
+      setAuthorization({ status: 'error', message: error instanceof Error ? error.message : 'Вход недоступен', code: error instanceof ApiError ? error.code : undefined, httpStatus: error instanceof ApiError ? error.status : undefined })
     }
   }
   useEffect(() => {
@@ -186,7 +188,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     catch (error) {
       if (epoch === authEpoch.current && error instanceof ApiError && (error.status === 401 || error.code === 'AUTH_CONTEXT_CHANGED')) {
         setData(emptyState()); setPublishedPlans([]); setIncomingResponses([]); setOutgoingResponses([]); setMatches([])
-        setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified' })
+        setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
       }
       throw error
     }
@@ -302,9 +304,9 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   const sendMessage = useCallback(async (id: string, text: string, key: string) => { const result = await readConnection(() => client.sendMessage(id, text, key)); void navigationChanged(); return result }, [client, readConnection, navigationChanged])
   const readChat = useCallback(async (id: string, sequence: number) => { const result = await readConnection(() => client.readChat(id, sequence)); void navigationChanged(); return result }, [client, readConnection, navigationChanged])
   async function writeConnection(operation: () => Promise<PlanResponse>): Promise<PlanResponse | null> {
-    if (authorization.status !== 'verified' || busy || closing.current) return null
+    if (authorization.status !== 'verified' || busy || writeFlight.current || closing.current) return null
     const epoch = authEpoch.current
-    setBusy(true); setConnectionsError('')
+    writeFlight.current = true; setBusy(true); setConnectionsError('')
     try {
       const result = await operation()
       if (!active.current || closing.current || epoch !== authEpoch.current) return null
@@ -321,15 +323,16 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         setConnectionsError(message)
       }
       return null
-    } finally { if (active.current && epoch === authEpoch.current) setBusy(false) }
+    } finally { writeFlight.current = false; if (active.current && epoch === authEpoch.current) setBusy(false) }
   }
 
   async function writePlan(operation: () => Promise<PublishedPlan>, message: string): Promise<boolean> {
+    if (writeFlight.current) return false
     if (authorization.status !== 'verified' || busy || closing.current) {
       setPlanError('Сначала войди через Telegram и сохрани анкету'); return false
     }
     const epoch = authEpoch.current
-    setBusy(true); setPlanError('')
+    writeFlight.current = true; setBusy(true); setPlanError('')
     try {
       const saved = await operation()
       if (!active.current || closing.current || epoch !== authEpoch.current) return false
@@ -348,7 +351,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         await refreshPlans(epoch)
       }
       return false
-    } finally { if (active.current) setBusy(false) }
+    } finally { writeFlight.current = false; if (active.current) setBusy(false) }
   }
 
   return <AppContext.Provider value={{ erasure, places, verification,
@@ -365,17 +368,19 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     decide: (response, decision) => writeConnection(() => client.decideResponse(response, decision)),
     refreshPlans,
     toast, notify, async retryAuthorization() { autoAuthDisabled.current = false; await authenticate(true) },
+    profileError,
     async saveProfile(profile: Profile, file?: File | null) {
+      if (writeFlight.current) return false
       if (authorization.status !== 'verified' || busy || closing.current) { notify('Сначала войди через Telegram'); return false }
-      setBusy(true)
+      writeFlight.current = true; setBusy(true); setProfileError('')
       const epoch = authEpoch.current
       try {
         const saved = await client.saveProfile(profile, file)
         if (!active.current || closing.current || epoch !== authEpoch.current) return false
         setData(current => ({ ...current, profile: saved })); notify('Анкета сохранена')
         return true
-      } catch (error) { if (epoch === authEpoch.current) report(error); return false }
-      finally { if (active.current) setBusy(false) }
+      } catch (error) { if (epoch === authEpoch.current) { setProfileError(error instanceof Error ? error.message : 'Не удалось сохранить анкету'); report(error) }; return false }
+      finally { writeFlight.current = false; if (active.current) setBusy(false) }
     },
     async deleteAccount() {
       if (busy || closing.current) return false

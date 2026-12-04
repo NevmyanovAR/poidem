@@ -9,13 +9,15 @@ import { ProfilePage } from './Profile'
 import { VerificationSuggestion } from '../components/VerificationSuggestion'
 import { DeletionRequestPanel } from '../components/DeletionRequestPanel'
 
-// Черновик, выбранный File, ошибки и шаг живут только в прежнем компоненте формы.
-// Переходы в настройки/блокировки/admin не размонтируют его и не пишут в хранилище.
+// Потеря сессии не размонтирует заполненную форму. Новый подтверждённый
+// аккаунт/версия профиля всегда создаёт отдельный экземпляр редактора.
 export function ProfileSettingsFrame() {
   const { pathname } = useLocation()
   const { data, authorization } = useAppData()
-  const identity = authorization.status === 'verified' ? authorization.userId : 'unverified'
-  return <><div hidden={pathname !== '/profile'}><ProfilePage key={`${identity}:${data.profile?.serverVersion ?? 0}`} /></div><Outlet /></>
+  const [identity, setIdentity] = useState('unverified')
+  const confirmed = authorization.status === 'verified' ? `${authorization.userId}:${data.profile?.serverVersion ?? 0}` : null
+  if (confirmed && confirmed !== identity) setIdentity(confirmed)
+  return <><div hidden={pathname !== '/profile'}><ProfilePage key={identity} /></div><Outlet /></>
 }
 
 export function SettingsPage() {

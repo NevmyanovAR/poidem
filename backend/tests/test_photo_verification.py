@@ -314,6 +314,7 @@ def test_unknown_owner_bad_mime_unauthorized_csrf_and_self_review(ready, migrati
 
 def test_account_deletion_clears_verification_materials(ready, migration_engine, clients):
     from test_accounts import moderated_delete
+
     (a, aa), (b, ba) = ready
     entry = sent(ready)
     role(migration_engine, ba)

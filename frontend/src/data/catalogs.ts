@@ -10,8 +10,15 @@ export const CATEGORY_COVERS: Record<Exclude<Category, 'Все планы'>, str
   'Искусство': '/images/categories/art.webp',
   'Кофе и еда': '/images/categories/food.webp',
   'Прогулки': '/images/categories/walks.webp',
-  'Впечатления': '/images/categories/experiences.webp',
+  'Впечатления': '/images/categories/experiences-evening-v2.webp',
   'Спорт': '/images/categories/sport.webp',
+}
+
+// Only known category assets; profile/editorial/custom photos pass through unchanged.
+export function resolvePlanCover(src: string): string {
+  if (src === '/images/categories/walks.webp') return '/images/plan-covers/walks-cropped-v2.webp'
+  if (src === '/images/categories/experiences.webp') return CATEGORY_COVERS['Впечатления']
+  return src
 }
 
 // Общие неперсональные справочники формы.

@@ -46,7 +46,7 @@ test('slow initial authorization cannot overwrite the first profile edits', asyn
   await expect(name).toHaveValue('Первое несохранённое имя')
 })
 
-test('settings preserve unsaved fields, interests, photo and step only in memory', async ({ page }) => {
+test('settings preserve fields and step with a text-only actor draft; the selected photo stays in memory', async ({ page }) => {
   await setup(page)
   let writes = 0
   page.on('request', request => { if (request.url().endsWith('/me/profile') && request.method() === 'PUT') writes++ })
@@ -72,7 +72,10 @@ test('settings preserve unsaved fields, interests, photo and step only in memory
   await expect(page.getByRole('textbox', { name: 'Твоё имя', exact: true })).toHaveValue('Несохранённое имя')
   await expect(page.locator('.profile-page').getByRole('button', { name: 'Удалить аккаунт', exact: true })).toHaveCount(0)
   expect(writes).toBe(0)
-  expect(await page.evaluate(() => Object.values(localStorage).some(value => value.includes('Несохранённое')))).toBe(false)
+  const stored = await page.evaluate(key => localStorage.getItem(key), `poidem:profile-draft:v1:${responder}`)
+  expect(stored).toContain('Несохранённое описание')
+  expect(stored).not.toContain('data:image')
+  expect(stored).not.toContain(photo)
 })
 
 test('same-name rows and confirmation identify and unblock exactly the selected relation', async ({ page }) => {

@@ -3,7 +3,8 @@
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import Text, cast, false, func, literal, select
+from sqlalchemy.dialects.postgresql import JSONB, insert
 
 from poidem.api.errors import AppError
 from poidem.bot_ui import open_app, text_message
@@ -47,8 +48,7 @@ def eligible():
     )
 
 
-async def counters(session):
-    at = plans.now()
+def queue_queries(at, settings=None):
     photo = (
         select(PhotoVerification.id)
         .join(Profile, Profile.user_id == PhotoVerification.user_id)
@@ -65,44 +65,59 @@ async def counters(session):
             Photo.content_version == PhotoVerification.photo_content_version,
         )
     )
+    if settings is not None:
+        from poidem.services.photo_verification import enabled
+
+        if not enabled(settings):
+            photo = photo.where(false())
+        photo = photo.where(
+            PhotoVerification.consent_version == settings.photo_verification_consent_version
+        )
     queries = {
         "photos": photo,
-        "places": select(Plan.id)
+        "places": select(func.concat(Plan.id, ":", Plan.place_revision))
         .join(Profile, Profile.user_id == Plan.author_id)
         .where(
             Plan.publication_status.in_(("published", "closed")),
             Plan.place_check_status == "pending",
             ~archive.archived(at),
         ),
-        "catalogue": select(PublicPlace.id).where(PublicPlace.status == "pending"),
-        "reports": select(Report.id).where(Report.state == "pending"),
-        "reviews": select(FeedbackAnswer.survey_id).where(
-            *feedback_moderation.access(), FeedbackAnswer.review_attention.is_(True)
+        "catalogue": select(func.concat(PublicPlace.id, ":", PublicPlace.version)).where(
+            PublicPlace.status == "pending"
         ),
+        "reports": select(Report.id).where(Report.state == "pending"),
+        "reviews": select(
+            func.concat(FeedbackAnswer.survey_id, ":", FeedbackAnswer.participant_side)
+        ).where(*feedback_moderation.access(), FeedbackAnswer.review_attention.is_(True)),
         "erasures": select(ErasureRequest.id).where(
             ErasureRequest.state.in_(("requested", "reviewing", "escalated", "processing"))
         ),
     }
     soon = photo.where(PhotoVerification.expires_at <= at + timedelta(hours=24))
     queries["photos_expiring"] = soon
+    return queries
+
+
+async def counters(session, *, settings=None, capture=False, snapshot=None):
+    queries = queue_queries(plans.now(), settings)
+    if snapshot is not None:
+        queries = {
+            key: query.where(cast(query.selected_columns[0], Text).in_(snapshot.get(key, [])))
+            for key, query in queries.items()
+        }
     # One SQL statement: every counter uses the same PostgreSQL snapshot.
-    result = dict(
-        (
-            await session.execute(
-                select(
-                    *[
-                        select(func.count())
-                        .select_from(query.subquery())
-                        .scalar_subquery()
-                        .label(key)
-                        for key, query in queries.items()
-                    ]
-                )
-            )
+    columns = []
+    for key, query in queries.items():
+        source = query.subquery()
+        aggregate = (
+            func.coalesce(func.jsonb_agg(cast(list(source.c)[0], Text)), literal([], type_=JSONB))
+            if capture
+            else func.count()
         )
-        .mappings()
-        .one()
-    )
+        columns.append(select(aggregate).select_from(source).scalar_subquery().label(key))
+    result = dict((await session.execute(select(*columns))).mappings().one())
+    if capture:
+        return result
     result["total"] = sum(result[key] for key in LABELS)
     return result
 
@@ -161,23 +176,40 @@ async def schedule(session, settings):
         )
         if local.date() <= day:
             return
+    # The existing 30s worker gets one morning minute. Unknown late state is skipped.
+    if local.hour != 10 or local.minute != 0:
+        return
+    marker = await session.scalar(
+        insert(AnalyticsEvent)
+        .values(
+            event_key=f"moderation-morning:{local.date()}",
+            event_type="moderation_morning_check",
+            occurred_at=at,
+            allowed_dimensions={"day": local.date().isoformat(), "policy": "morning-only-v1"},
+        )
+        .on_conflict_do_nothing(index_elements=[AnalyticsEvent.event_key])
+        .returning(AnalyticsEvent.id)
+    )
+    if not marker:
+        return
+    snapshot = await counters(session, settings=settings, capture=True)
+    # Persist the morning check even with no tasks/recipients: no midday catch-up.
+    if not any(snapshot[key] for key in LABELS):
+        await session.commit()
+        return
     recipients = (
         await session.scalars(
             select(User).join(BotBinding, BotBinding.user_id == User.id).where(*eligible())
         )
     ).all()
-    if not recipients:
-        return
-    counts = await counters(session) if local.hour >= 10 else None
     for user in recipients:
-        if counts and counts["total"]:
-            await notifications.enqueue(
-                session,
-                DAILY,
-                user.id,
-                {"day": local.date().isoformat()},
-                f"moderation-daily:{local.date()}:{user.id}",
-            )
+        await notifications.enqueue(
+            session,
+            DAILY,
+            user.id,
+            {"day": local.date().isoformat(), "snapshot": snapshot},
+            f"moderation-daily:{local.date()}:{user.id}",
+        )
     await session.commit()
 
 
@@ -231,10 +263,13 @@ async def delivery(session, entry, settings):
         local = plans.now().astimezone(ZONE)
         if entry.entity_ref.get("day") != local.date().isoformat() or local.hour < 10:
             return None, "moderation_digest_obsolete"
-        values = await counters(session)
+        snapshot = entry.entity_ref.get("snapshot")
+        if not isinstance(snapshot, dict):
+            return None, "moderation_digest_obsolete"
+        values = await counters(session, settings=settings, snapshot=snapshot)
         if not values["total"]:
             return None, "moderation_queue_empty"
-        rows = [f"{label}: {values[key]}" for key, label in LABELS.items()]
+        rows = [f"{label}: {values[key]}" for key, label in LABELS.items() if values[key]]
         if values["photos_expiring"]:
             rows.append(
                 f"Срок материалов фото истекает в течение суток: {values['photos_expiring']}"

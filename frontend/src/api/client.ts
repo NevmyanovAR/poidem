@@ -4,7 +4,7 @@ import type { ReviewDetail, ReviewPage } from './reviews'
 import type { ErasureRequest, ErasureListItem, ErasureDetail, RetainedProfile } from './erasure'
 import type { CheckedPlace, PlaceSelection, PlaceSearchResult } from '../types'
 import type { CataloguePlace, CataloguePage, PlaceFields } from './places'
-import { CATEGORY_CODES, INTEREST_CODES } from '../data/catalogs'
+import { CATEGORY_CODES, INTEREST_CODES, resolvePlanCover } from '../data/catalogs'
 import type { Plan, PlanInput, Profile, PublishedPlan, PlanResponse, PublicProfile, PairMatch, ResponseCapacity, MatchContact, ActivityPage, ActivityItem, ChatMessage, ChatState, MessagePage, ResponsePage } from '../types'
 import type { CreationQuota } from '../lib/planRules'
 import type { AccountDeletionPreview, BlockedUser, ReportDetail, ReportReason, SafetyContext, SafetyReport, SafetyTarget } from './safety'
@@ -73,7 +73,7 @@ function planFromDTO(dto: PlanDTO): PublishedPlan {
   if (!category) throw new ApiError('PLAN_CATEGORY_UNKNOWN', 'Категория плана недоступна — обнови страницу')
   return {
     id: dto.id, author: dto.author, title: dto.title, category: category as Plan['category'],
-    description: dto.description, place: dto.place, image: dto.image, own: dto.own,
+    description: dto.description, place: dto.place, image: resolvePlanCover(dto.image), own: dto.own,
     date: `${part('year')}-${part('month')}-${part('day')}`, time: `${part('hour')}:${part('minute')}`,
     timeZone: dto.time_zone, startsAt: dto.starts_at, publicationStatus: dto.publication_status,
     label: statusLabels[dto.publication_status], published: dto.publication_status === 'published',
@@ -213,7 +213,7 @@ export class ApiClient {
         responderName: history.responder_name, responderAge: history.responder_age, capturedAt: history.captured_at, source: history.source } : null }
   }
   private matchFromDTO(value: MatchDTO): PairMatch {
-    return { id: value.id, planId: value.plan_id, title: value.title, image: value.image, startsAt: value.starts_at,
+    return { id: value.id, planId: value.plan_id, title: value.title, image: resolvePlanCover(value.image), startsAt: value.starts_at,
       timeZone: value.time_zone, place: value.place, placeCheckStatus: value.place_check_status, createdAt: value.created_at,
       unreadCount: value.unread_count ?? 0, archived: value.archived ?? false, meetingCancelled: value.meeting_cancelled ?? false,
       viewerRole: value.viewer_role,

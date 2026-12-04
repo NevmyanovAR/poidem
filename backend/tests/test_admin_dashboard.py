@@ -316,8 +316,17 @@ def test_admin_directory_pagination_filters_private_allowlist(operator, members)
     identity = first["items"][0]["id"]
     detail = a.get(f"/api/v1/admin/users/{identity}")
     assert detail.status_code == 200
-    for key in ("telegram_user_id", "private_username", "photo", "bio", "csrf", "comment"):
+    for key in (
+        "telegram_user_id",
+        "private_username",
+        "storage_key",
+        "selfie",
+        "bio",
+        "csrf",
+        "comment",
+    ):
         assert key not in detail.text
+    assert detail.json()["photo_url"].startswith(f"/api/v1/admin/users/{identity}/photo/")
     plan = published(members)
     rows = a.get("/api/v1/admin/plans", params={"q": "%", "limit": 1}).json()
     assert rows["items"] == []  # SQL wildcards — обычный ввод
