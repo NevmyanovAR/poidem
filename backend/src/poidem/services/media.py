@@ -44,7 +44,11 @@ def prepare_photo(content: bytes, media_type: str, settings: Settings) -> Prepar
     if media_type not in formats:
         raise AppError(415, "PHOTO_TYPE_UNSUPPORTED", "Подойдёт JPG, PNG или WebP")
     if not content or len(content) > settings.photo_max_bytes:
-        raise AppError(413, "PHOTO_TOO_LARGE", "Выбери фотографию размером до 3 МБ")
+        raise AppError(
+            413,
+            "PHOTO_TOO_LARGE",
+            f"Выбери фотографию размером до {settings.photo_max_bytes / (1024 * 1024):g} МБ",
+        )
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)

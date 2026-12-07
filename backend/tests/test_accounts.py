@@ -338,7 +338,7 @@ def test_photo_is_decoded_sanitized_and_private(clients, api_settings, format, m
     [
         (b"not an image", "image/jpeg", 422),
         (b"<svg/>", "image/svg+xml", 415),
-        (b"x" * (3 * 1024 * 1024 + 1), "image/png", 413),
+        (b"x" * (10 * 1024 * 1024 + 1), "image/png", 413),
     ],
 )
 def test_bad_photos_are_rejected_without_saved_files(

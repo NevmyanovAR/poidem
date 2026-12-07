@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     mini_app_url: AnyHttpUrl | None = None
     api_public_url: AnyHttpUrl | None = None
     media_root: Path = REPOSITORY_ROOT / "uploads" / "profiles"
-    photo_max_bytes: int = Field(default=3 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024)
+    photo_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024)
     photo_max_pixels: int = Field(default=16_000_000, ge=1, le=25_000_000)
     photo_max_edge: int = Field(default=2048, ge=128, le=4096)
     login_requests_per_minute: int = Field(default=30, ge=1, le=120)

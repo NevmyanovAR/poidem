@@ -2,7 +2,7 @@
 access_log off;
 error_log /dev/null;
 server_tokens off;
-client_max_body_size 4m;
+client_max_body_size 11m;
 client_body_timeout 20s;
 send_timeout 30s;
 
