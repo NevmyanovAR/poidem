@@ -1,7 +1,7 @@
 # Ручной выпуск D80–D82 и UX модерации на Tihost
 
 Только **31.76.103.130 / deploy / /srv/poidem / https://gopoidem.ru**.
-Релиз закрепляется тегом `release-moderation-0021-20261207` в `backend-dev`.
+Релиз закрепляется тегом `release-moderation-0021-20261207-r2` в `backend-dev`.
 Тег разрешается в полный SHA; этот SHA используется как RELEASE_TAG. Hotfix
 `1b2855faebd0a60daf69e3f08294221cf97f6fda` входит в историю. Ниже не first-start.
 Ни одна серверная команда разработчиком не выполнялась. Не печатать env/полный
@@ -21,9 +21,9 @@ inspect, не копировать локальный .env, не обходит�
 
 ```powershell
 Set-Location C:\Users\arthur\Desktop\poidem
-git fetch origin tag release-moderation-0021-20261207
+git fetch origin tag release-moderation-0021-20261207-r2
 if ($LASTEXITCODE -ne 0) { throw 'Тег не получен' }
-$ReleaseSha = (git rev-parse 'release-moderation-0021-20261207^{commit}').Trim()
+$ReleaseSha = (git rev-parse 'release-moderation-0021-20261207-r2^{commit}').Trim()
 git show --no-patch --format=fuller $ReleaseSha
 ssh-add "$env:USERPROFILE\.ssh\poidem_deploy"
 ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\poidem_deploy" deploy@31.76.103.130
@@ -140,8 +140,8 @@ assert all(a[k]==b[k] for k in ('name','size','sha256','format')), 'Off-host rec
 print('Downloaded encrypted kit matches this baseline; NOT a journal ACK')
 PY
 test -z "$(git status --porcelain --untracked-files=normal)"
-git fetch origin backend-dev tag release-moderation-0021-20261207
-NEW_SHA=$(git rev-parse 'release-moderation-0021-20261207^{commit}')
+git fetch origin backend-dev tag release-moderation-0021-20261207-r2
+NEW_SHA=$(git rev-parse 'release-moderation-0021-20261207-r2^{commit}')
 git merge-base --is-ancestor HEAD "$NEW_SHA"
 (umask 022; git merge --ff-only "$NEW_SHA")
 test "$(git rev-parse HEAD)" = "$NEW_SHA"
@@ -179,21 +179,20 @@ env/backup остаются0600/0700; chmod -R для всего проекта 
 [photo-policy.example.json](../deploy/photo-policy.example.json), версия
 `photo-verification-gopoidem-v1`. Юридическая проверка текста не заявляется.
 
-**Остался один необходимый параметр:** существующий контакт поддержки. В коде
-и документах он не найден. @ShallWeGoo_bot не пересылает свободные обращения,
-поэтому не подставляется как поддержка. До указания настоящего контакта helper
-отклонит placeholders: включение остановить, реквизиты/контакт не выдумывать.
-В JSON approved=true фиксирует полученное продуктовое согласование, не правовую
-экспертизу и не готовность незаполненного контакта.
+**Контакт подтверждён пользователем:** @ddanniiss, https://t.me/ddanniiss.
+Он уже указан в поле support_contact и полном тексте. @ShallWeGoo_bot не
+подменяет поддержку. В JSON approved=true фиксирует полученное продуктовое
+согласование, не правовую экспертизу. Старый тег без контакта сохранён;
+для этого выпуска используется новый неизменяемый тег с суффиксом -r2.
 
-После подстановки существующего контакта (в поле и в полном тексте) оператор выполняет:
+Для включения согласованной политики оператор выполняет:
 
 ```bash
 cd /srv/poidem
 test ! -e deploy/photo-policy.approved.json
 install -m 600 deploy/photo-policy.example.json deploy/photo-policy.approved.json
 nano deploy/photo-policy.approved.json
-# Указать настоящий support_contact и тот же контакт в consent_text;72/0 уже согласованы.
+# Проверить: https://t.me/ddanniiss, версияgopoidem-v1,72/0; ФИО не добавлять.
 python3 deploy/photo_policy.py check --policy deploy/photo-policy.approved.json
 python3 deploy/photo_policy.py apply --policy deploy/photo-policy.approved.json --confirm-approved
 dc run --rm --no-deps -T --entrypoint python ops -m poidem.photo_verification_config

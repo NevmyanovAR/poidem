@@ -100,18 +100,17 @@ def test_duplicates_and_non_photo_changes_refused(tmp_path):
     assert path.read_bytes() == original
 
 
-def test_agreed_production_notice_requires_real_contact_substitution():
+def test_agreed_production_notice_uses_confirmed_contact_and_rejects_placeholder():
     template = json.loads(
         (ROOT / "deploy/photo-policy.example.json").read_text(encoding="utf-8-sig")
     )
-    with pytest.raises(ValueError):
-        ops.policy_values(template, require_approval=True)
-    template["consent_text"] = template["consent_text"].replace(
-        template["support_contact"], "https://t.me/Synthetic_Support"
-    )
-    template["support_contact"] = "https://t.me/Synthetic_Support"
+    assert template["support_contact"] == "https://t.me/ddanniiss"
+    assert template["support_contact"] in template["consent_text"]
     values = ops.policy_values(template, require_approval=True)
     assert values[ops.PREFIX + "PENDING_HOURS"] == "72"
     assert values[ops.PREFIX + "REVIEWED_RETENTION_HOURS"] == "0"
     assert values[ops.PREFIX + "POLICY_APPROVED"] == "true"
     assert "operator_name" not in template
+    template["support_contact"] = "[support]"
+    with pytest.raises(ValueError):
+        ops.policy_values(template, require_approval=True)
