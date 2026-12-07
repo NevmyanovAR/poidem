@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from poidem.db.models import AdminAuditLog, User
 from poidem.services.admin_permissions import ROLES, TEAM_LOCK
+from poidem.services.restrictions import blocked_expression
 from poidem.settings import load_settings
 
 
@@ -25,7 +26,11 @@ def assign_role(session, identity, role, reason):
         owners = session.scalar(
             select(func.count())
             .select_from(User)
-            .where(User.role_code == "owner", User.account_status == "active")
+            .where(
+                User.role_code == "owner",
+                User.account_status == "active",
+                ~blocked_expression(User.id),
+            )
         )
         if owners <= 1:
             raise ValueError("Нельзя лишить систему последнего владельца")

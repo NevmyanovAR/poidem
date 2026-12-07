@@ -461,7 +461,7 @@ def test_restricted_user_can_still_withdraw_consent_and_remove_materials(ready, 
             .values(account_status="blocked")
         )
     state = a.get("/api/v1/me/photo-verification").json()
-    assert state["available"] is False
+    assert state["available"] is True  # D81: the correction path stays available.
     response = a.post(
         f"/api/v1/me/photo-verification/{entry['id']}/withdraw",
         json={"expected_version": entry["version"]},

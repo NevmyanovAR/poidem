@@ -1,5 +1,14 @@
 # Проект схемы PostgreSQL
 
+**D81 — актуальная схема: head0021, 44 таблицы.** Расширены прежние
+moderation_cases (источник/версия), moderation_decisions (отдельная внутренняя
+заметка, UUID команды и отпечаток) и user_restrictions (действие, дело, срок,
+версии исправления и запрос разбора). Уникальность actor/command, ограничения
+сроков/версий и индекс действующих мер защищают совместимые записи; прежние
+персональные блокировки сохраняются. minimize_erased_audit дополнен очисткой
+новых приватных полей. Новых таблиц или постоянных копий фото нет.
+[Правила и проверки](MODERATION_STAGE2.md). Указания старых head ниже — история.
+
 **D75:** актуальный head0020/44таблицы. `0020_moderation_notifications`
 добавляет в прежнюю users `moderation_notifications_enabled` (false) и
 `moderation_notifications_since` (nullable timestamptz). Прежняя User.version

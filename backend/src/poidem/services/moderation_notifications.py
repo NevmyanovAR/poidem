@@ -14,6 +14,7 @@ from poidem.db.models import (
     BotBinding,
     ErasureRequest,
     FeedbackAnswer,
+    ModerationCase,
     Photo,
     PhotoVerification,
     Plan,
@@ -21,6 +22,7 @@ from poidem.db.models import (
     PublicPlace,
     Report,
     User,
+    UserRestriction,
 )
 from poidem.services import admin_permissions, archive, feedback_moderation, notifications, plans
 
@@ -35,12 +37,16 @@ LABELS = {
     "reports": "Жалобы",
     "reviews": "Отзывы требуют внимания",
     "erasures": "Удаление аккаунтов",
+    "cases": "Повторный разбор и исправления",
 }
 
 
 def eligible():
+    from poidem.services.restrictions import blocked_expression
+
     return (
         User.account_status == "active",
+        ~blocked_expression(User.id),
         User.role_code.in_(("moderator", "admin", "owner")),
         User.moderation_notifications_enabled.is_(True),
         BotBinding.access_state == "allowed",
@@ -74,6 +80,12 @@ def queue_queries(at, settings=None):
             PhotoVerification.consent_version == settings.photo_verification_consent_version
         )
     queries = {
+        "cases": select(func.concat(ModerationCase.id, ":", ModerationCase.version))
+        .join(UserRestriction, UserRestriction.case_id == ModerationCase.id)
+        .where(
+            ModerationCase.source.in_(("moderator", "legacy_review")),
+            UserRestriction.review_requested.is_(True),
+        ),
         "photos": photo,
         "places": select(func.concat(Plan.id, ":", Plan.place_revision))
         .join(Profile, Profile.user_id == Plan.author_id)

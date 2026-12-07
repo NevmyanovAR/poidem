@@ -38,6 +38,7 @@ interface PlanDTO {
 }
 interface PublicProfileDTO { photo_verified?: boolean; name: string; age: number; bio: string; interests: string[]; photo: { url: string }; experience?: Experience }
 interface ResponseDTO {
+  interaction_restricted?: boolean; participant_unavailable?: boolean
   id: string; plan_id: string; plan: PlanDTO | null; status: PlanResponse['status']; version: number
   created_at: string; profile: PublicProfileDTO | null; match_id: string | null
   archived?: boolean
@@ -48,7 +49,7 @@ interface ResponseDTO {
 }
 interface MatchDTO {
   id: string; plan_id: string; title: string; image: string; starts_at: string; time_zone: string
-  place: string; place_check_status?: Plan['placeCheckStatus']; created_at: string; participants: { role: 'author' | 'responder'; profile: PublicProfileDTO | null; deleted?: boolean }[]
+  place: string; place_check_status?: Plan['placeCheckStatus']; created_at: string; participants: { role: 'author' | 'responder'; profile: PublicProfileDTO | null; deleted?: boolean; restricted?: boolean }[]
   unread_count?: number; archived?: boolean; meeting_cancelled?: boolean
   viewer_role: PairMatch['viewerRole']
 }
@@ -105,6 +106,13 @@ const configured = import.meta.env.VITE_API_BASE_URL?.trim()
 const base = configured || (import.meta.env.DEV ? '/api/v1' : '')
 
 export class ApiClient {
+  ownModeration(): Promise<import('./moderationActions').OwnModeration> { return this.request('/me/moderation') }
+  requestLegacyReview(value: import('./moderationActions').ModerationCommand): Promise<import('./moderationActions').OwnModeration> { return this.track(() => this.request('/me/moderation/legacy-review', { method: 'POST', body: JSON.stringify(value) })) }
+  requestModerationReview(id: string, value: import('./moderationActions').ResolveCommand): Promise<import('./moderationActions').OwnModeration> { return this.track(() => this.request(`/me/moderation/${encodeURIComponent(id)}/review`, { method: 'POST', body: JSON.stringify(value) })) }
+  moderationParticipant(id: string, plan?: string): Promise<import('./moderationActions').ModerationParticipant> { return this.request(`/admin/moderation/users/${encodeURIComponent(id)}${plan ? `?plan_id=${encodeURIComponent(plan)}` : ''}`) }
+  moderationImpose(id: string, value: import('./moderationActions').ImposeCommand): Promise<import('./moderationActions').ModerationCase> { return this.track(() => this.request(`/admin/moderation/users/${encodeURIComponent(id)}/actions`, { method: 'POST', body: JSON.stringify(value) })) }
+  moderationCase(id: string): Promise<import('./moderationActions').ModerationCase> { return this.request(`/admin/moderation/cases/${encodeURIComponent(id)}`) }
+  moderationResolve(id: string, value: import('./moderationActions').ResolveCommand): Promise<import('./moderationActions').ModerationCase> { return this.track(() => this.request(`/admin/moderation/restrictions/${encodeURIComponent(id)}/resolve`, { method: 'POST', body: JSON.stringify(value) })) }
   moderationNotificationSettings(): Promise<{ enabled: boolean; version: number; bot_ready: boolean; bot_notifications_enabled: boolean }> { return this.request('/admin/notification-settings') }
   setModerationNotificationSettings(enabled: boolean, expected_version: number): Promise<{ enabled: boolean; version: number; bot_ready: boolean; bot_notifications_enabled: boolean }> { return this.request('/admin/notification-settings', { method: 'PUT', body: JSON.stringify({ enabled, expected_version }) }) }
   erasureRequest(): Promise<{ request: ErasureRequest | null }> { return this.request('/me/deletion-request') }
@@ -116,6 +124,7 @@ export class ApiClient {
   erasureDecision(value: ErasureDetail, action: 'review' | 'clarify' | 'escalate' | 'execute', reason = ''): Promise<ErasureDetail | ErasureRequest> { return this.request(`/admin/erasure-requests/${value.id}/action`, { method: 'POST', body: JSON.stringify({ action, expected_version: value.version, reason, ...(action === 'execute' ? { confirm_user_id: value.user_id } : {}) }) }) }
   retainedProfile(id: string): Promise<RetainedProfile> { return this.request(`/admin/erasure-requests/${id}/retained-profile`) }
   meetingReviews(filters: Record<string, string>, offset = 0): Promise<ReviewPage> { const query = new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), offset: String(offset) }); return this.request(`/admin/meeting-reviews?${query}`) }
+  moderationQueue(kind: string, state: string, cursor?: string): Promise<import('./moderation').ModerationPage> { return this.request(`/admin/moderation/queue?${new URLSearchParams({ kind, state, ...(cursor ? { cursor } : {}) })}`) }
   meetingReview(surveyId: string, side: string): Promise<ReviewDetail> { return this.request(`/admin/meeting-reviews/${encodeURIComponent(surveyId)}/${encodeURIComponent(side)}`) }
   meetingReviewNote(value: ReviewDetail, attention: boolean, note: string): Promise<ReviewDetail> { return this.track(() => this.request(`/admin/meeting-reviews/${encodeURIComponent(value.survey_id)}/${value.side}/note`, { method: 'POST', body: JSON.stringify({ expected_version: value.version, attention, note: note.trim() }) })) }
   meetingDetails(id: string, cursor?: string): Promise<MeetingManagement> { return this.request(`/matches/${encodeURIComponent(id)}/meeting${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`) }
@@ -204,7 +213,7 @@ export class ApiClient {
   }
   private responseFromDTO(value: ResponseDTO): PlanResponse {
     const history = value.history_context
-    return { id: value.id, planId: value.plan_id, plan: value.plan ? planFromDTO(value.plan) : null,
+    return { interactionRestricted: value.interaction_restricted ?? false, participantUnavailable: value.participant_unavailable ?? false, id: value.id, planId: value.plan_id, plan: value.plan ? planFromDTO(value.plan) : null,
       status: value.status, version: value.version, createdAt: value.created_at,
       displayStatus: value.display_status ?? value.status, decidedAt: value.decided_at ?? null,
       profile: this.publicProfile(value.profile), matchId: value.match_id, archived: value.archived ?? false,
@@ -217,7 +226,7 @@ export class ApiClient {
       timeZone: value.time_zone, place: value.place, placeCheckStatus: value.place_check_status, createdAt: value.created_at,
       unreadCount: value.unread_count ?? 0, archived: value.archived ?? false, meetingCancelled: value.meeting_cancelled ?? false,
       viewerRole: value.viewer_role,
-      participants: value.participants.map(p => ({ role: p.role, profile: this.publicProfile(p.profile), deleted: p.deleted ?? false })) }
+      participants: value.participants.map(p => ({ role: p.role, profile: this.publicProfile(p.profile), deleted: p.deleted ?? false, restricted: p.restricted ?? false })) }
   }
 
   async activity(scope: 'active' | 'archive', includeHidden: boolean, cursor?: string, planId?: string, view: 'all' | 'own' = 'all'): Promise<ActivityPage> {
@@ -325,7 +334,7 @@ export class ApiClient {
   impressions(id: string): Promise<import('./feedback').ImpressionState> { return this.request(`/matches/${id}/impressions`) }
   saveImpressions(id: string, options: string[]): Promise<import('./feedback').ImpressionState> { return this.track(() => this.request(`/matches/${id}/impressions`, { method: 'PUT', body: JSON.stringify({ options, consent_accepted: true, consent_version: 'positive-impressions-v1' }) })) }
   withdrawImpressions(id: string): Promise<import('./feedback').ImpressionState> { return this.track(() => this.request(`/matches/${id}/impressions`, { method: 'DELETE' })) }
-  placeChecks(state: string, offset: number): Promise<import('./places').PlaceCheckPage> { return this.request(`/admin/place-checks?${new URLSearchParams({ ...(state ? { state } : {}), offset: String(offset) })}`) }
+  placeChecks(state: string, offset: number, identity?: string): Promise<import('./places').PlaceCheckPage> { return this.request(`/admin/place-checks?${new URLSearchParams({ ...(state ? { state } : {}), ...(identity ? { identity } : {}), offset: String(offset) })}`) }
   decidePlaceCheck(value: import('./places').PlaceCheck, decision: string, reason: string, evidence: boolean): Promise<import('./places').PlaceCheck> { return this.track(() => this.request(`/admin/place-checks/${value.id}/decision`, { method: 'POST', body: JSON.stringify({ expected_revision: value.revision, expected_version: value.version, decision, reason, evidence_confirmed: evidence }) })) }
   reliability(): Promise<Experience> { return this.request('/me/reliability') }
   async contact(id: string): Promise<MatchContact> {

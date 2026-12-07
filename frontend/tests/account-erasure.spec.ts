@@ -1,3 +1,4 @@
+import { moderationPage } from './helpers/moderationQueue'
 import { expect, test, type Page } from '@playwright/test'
 import { author, responder, matchId, launch, scenario } from './connectionScenario'
 import { erasureLabels, type ErasureDetail, type ErasureState } from '../src/api/erasure'
@@ -11,6 +12,7 @@ async function setup(page: Page, staff = false, selfDelete = false) {
   await page.route('**/api/v1/admin/**', route => {
     const path = new URL(route.request().url()).pathname
     if (!staff) return route.fulfill({ status: 403, json: { error: { code: 'ADMIN_REQUIRED', message: 'Доступ ограничен' } } })
+    if (path === '/api/v1/admin/moderation/queue') return route.fulfill({ json: moderationPage('erasures', state.row ? [{ id: state.row.id, title:state.row.name, state: state.row.state }] : []) })
     if (path.endsWith('/session')) return route.fulfill({ json: { role: 'moderator', permissions: ['moderation'] } })
     if (path.endsWith('/retained-profile')) return route.fulfill({ json: { name: initial.name, label: 'Аккаунт удалён', expires_at: '2099-01-01T12:00:00Z', photo_url: null, profile: { name: initial.name, age: 25, bio: 'Только синтетические данные', interest_ids: [] } } })
     if (path.endsWith('/action')) {
@@ -87,8 +89,8 @@ test('moderator executes exact request with confirmation and reads a separate re
   for (const width of [320,360,390,430,1366,1920]) {
     await page.setViewportSize({ width, height: 900 })
     if (width === 390) await page.screenshot({ path: info.outputPath('erasure-queue-390.png'), fullPage: true })
-    await page.getByRole('button', { name: 'Открыть заявку' }).click()
-    const drawer = page.getByRole('dialog', { name: 'Заявка на удаление', exact: true })
+    await page.getByRole('button', { name: 'Открыть задачу' }).click()
+    const drawer = page.getByRole('dialog', { name: 'Удаление аккаунтов', exact: true })
     await expect(drawer).toContainText('Синтетическая анкета')
     await expect(drawer.getByRole('button', { name: 'Удалить аккаунт', exact: true })).toBeInViewport()
     expect(await page.evaluate(() => document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1)
@@ -96,8 +98,8 @@ test('moderator executes exact request with confirmation and reads a separate re
     await page.keyboard.press('Escape')
     await expect(drawer).toHaveCount(0)
   }
-  await page.getByRole('button', { name: 'Открыть заявку' }).click()
-  const drawer = page.getByRole('dialog', { name: 'Заявка на удаление', exact: true })
+  await page.getByRole('button', { name: 'Открыть задачу' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Удаление аккаунтов', exact: true })
   await drawer.getByRole('button', { name: 'Удалить аккаунт', exact: true }).click()
   expect(state.writes.filter(row => row.action === 'execute')).toHaveLength(0)
   await page.getByRole('dialog', { name: 'Удалить аккаунт «Синтетическая анкета»?', exact: true }).getByRole('button', { name: 'Удалить аккаунт', exact: true }).click()
@@ -131,8 +133,8 @@ test('moderator own deletion closes revoked workspace without automatic new regi
   let logins = 0
   page.on('request', request => { if (request.url().endsWith('/auth/telegram')) logins++ })
   await launch(page, '/admin?section=erasure')
-  await page.getByRole('button', { name: 'Открыть заявку' }).click()
-  await page.getByRole('dialog', { name: 'Заявка на удаление', exact: true }).getByRole('button', { name: 'Удалить аккаунт', exact: true }).click()
+  await page.getByRole('button', { name: 'Открыть задачу' }).click()
+  await page.getByRole('dialog', { name: 'Удаление аккаунтов', exact: true }).getByRole('button', { name: 'Удалить аккаунт', exact: true }).click()
   await page.getByRole('dialog', { name: 'Удалить аккаунт «Синтетическая анкета»?', exact: true }).getByRole('button', { name: 'Удалить аккаунт', exact: true }).click()
   await expect(page).toHaveURL(/settings/)
   await expect(page.getByRole('dialog')).toHaveCount(0)

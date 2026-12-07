@@ -376,6 +376,17 @@ async def wipe(session, target, receipt, actor_id, *, notify=True):
         .values(reason="account_erased")
     )
     await session.execute(
+        update(UserRestriction)
+        .where(UserRestriction.user_id == identity)
+        .values(
+            baseline_photo_id=None,
+            baseline_profile_version=None,
+            baseline_photo_revision=None,
+            submitted_profile_version=None,
+            review_requested=False,
+        )
+    )
+    await session.execute(
         update(NotificationJob)
         .where(
             NotificationJob.recipient_id == identity,

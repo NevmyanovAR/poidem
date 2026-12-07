@@ -51,6 +51,8 @@ async def members(session, actor, *, q="", role=None, cursor=None, limit=25):
 
 
 async def change(session, actor, identity, payload, request_id):
+    from poidem.services.restrictions import blocked_expression
+
     # До любых row locks: два owner не могут взаимно снять друг друга одновременно.
     await admin_permissions.team_lock(session)
     await admin_permissions.require(session, actor, "team", write=True)
@@ -77,7 +79,11 @@ async def change(session, actor, identity, payload, request_id):
         owners = await session.scalar(
             select(func.count())
             .select_from(User)
-            .where(User.role_code == "owner", User.account_status == "active")
+            .where(
+                User.role_code == "owner",
+                User.account_status == "active",
+                ~blocked_expression(User.id),
+            )
         )
         if owners <= 1:
             raise AppError(409, "LAST_OWNER", "Нельзя отозвать права последнего владельца")

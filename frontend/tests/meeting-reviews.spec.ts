@@ -1,3 +1,4 @@
+import { moderationPage } from './helpers/moderationQueue'
 import { expect, test, type Page } from '@playwright/test'
 import { author, responder, matchId, planId, scenario, launch } from './connectionScenario'
 
@@ -11,6 +12,7 @@ async function reviews(page: Page) {
   await page.route('**/api/v1/admin/**', route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname
     const json = (value: unknown, status = 200) => route.fulfill({ json: value, status })
+    if (path === '/api/v1/admin/moderation/queue') return json(moderationPage('reviews', [{ id: `${surveyId}:author`, title: row.plan_title, state: 'attention' }]))
     if (path.endsWith('/session')) return json({ role: 'moderator', permissions: ['moderation'] })
     if (path === '/api/v1/admin/meeting-reviews') { state.queries.push(url.search); return json({ items: state.unavailable ? [] : [row], total: state.unavailable ? 0 : 1, next_offset: null }) }
     if (path === `/api/v1/admin/meeting-reviews/${surveyId}/author/note`) { const value = request.postDataJSON(); state.writes.push(value); expect(request.headers()['x-csrf-token']).toBe('synthetic-only'); row.note = value.note; row.attention = value.attention; row.version++; row.notes.push({ created_at: row.updated_at, text: value.note, attention: 'attention' }); return json(row) }
@@ -23,8 +25,8 @@ async function reviews(page: Page) {
 test('moderator reads permitted review in existing drawer, confirms note and filters by participant', async ({ page }, info) => {
   const state = await reviews(page)
   await launch(page, '/admin?section=moderation&tab=reviews')
-  await page.getByRole('button', { name: 'Открыть отзыв', exact: true }).click()
-  const drawer = page.getByRole('dialog', { name: 'Отзыв о встрече', exact: true })
+  await page.getByRole('button', { name: 'Открыть задачу', exact: true }).click()
+  const drawer = page.getByRole('dialog', { name: 'Отзывы о встречах', exact: true })
   await expect(drawer).toContainText('<b>Текст синтетического отзыва без HTML</b>')
   await expect(drawer.locator('blockquote b')).toHaveCount(0)
   await expect(drawer).toContainText('Самоотчёты и отмена не устанавливают нарушение')
@@ -38,6 +40,8 @@ test('moderator reads permitted review in existing drawer, confirms note and fil
   expect(state.row.rating).toBe(1)
   expect(state.writes[0]).toEqual({ expected_version: 1, attention: true, note: 'Проверить только при наличии обращения' })
   await page.screenshot({ path: info.outputPath('review-detail.png') })
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Открыть задачу', exact: true }).click()
   await drawer.getByRole('button', { name: 'Отзывы об этом участнике' }).click()
   await expect(drawer).toHaveCount(0)
   await expect(page.getByLabel('Пользователь', { exact: true })).toHaveValue(responder)
@@ -50,8 +54,8 @@ test('review drawer errors and responsive layout preserve the existing list and 
   const mobile = ['iphone-webkit', 'android-chrome'].includes(info.project.name)
   for (const width of mobile ? [320,360,390,430] : [320,360,390,430,1366,1920]) {
     await page.setViewportSize({ width, height: 900 })
-    await page.getByRole('button', { name: 'Открыть отзыв' }).click()
-    const drawer = page.getByRole('dialog', { name: 'Отзыв о встрече', exact: true })
+    await page.getByRole('button', { name: 'Открыть задачу' }).click()
+    const drawer = page.getByRole('dialog', { name: 'Отзывы о встречах', exact: true })
     await expect(drawer.getByRole('button', { name: 'Сохранить пометку', exact: true })).toBeInViewport()
     expect(await drawer.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
@@ -60,9 +64,9 @@ test('review drawer errors and responsive layout preserve the existing list and 
     await expect(drawer).toHaveCount(0)
   }
   state.unavailable = true
-  await page.getByRole('button', { name: 'Открыть отзыв' }).click()
+  await page.getByRole('button', { name: 'Открыть задачу' }).click()
   await expect(page.locator('.admin-drawer [role=alert]')).toContainText('Этот отзыв недоступен')
-  await page.getByRole('button', { name: 'Закрыть отзыв' }).click()
+  await page.getByRole('button', { name: 'К очереди' }).click()
 })
 
 test('meeting answer and rating save without a checkbox and show a brief privacy notice', async ({ page }) => {

@@ -39,7 +39,7 @@ def membership(actor):
 
 
 async def navigation(session, actor):
-    await plans.require_active(session, actor)
+    await plans.require_active(session, actor, allow_blocked=True)
     role = case((Match.author_id == actor.user_id, "author"), else_="responder")
     unread = (
         select(func.count(ChatMessage.id), func.count(func.distinct(ChatMessage.match_id)))
@@ -67,7 +67,7 @@ async def navigation(session, actor):
 
 
 async def dialogs(session, actor, *, cursor=None, limit=20):
-    await plans.require_active(session, actor)
+    await plans.require_active(session, actor, allow_blocked=True)
     last = (
         select(ChatMessage.created_at)
         .where(ChatMessage.match_id == Match.id)

@@ -37,7 +37,7 @@ async def listing(
     plan_id=None,
     view="all",
 ):
-    await plans.require_active(session, actor)
+    await plans.require_active(session, actor, allow_blocked=True)
     at = plans.now()
     is_archive = scope == "archive"
     last_decision = (

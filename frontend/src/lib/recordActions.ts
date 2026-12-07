@@ -16,7 +16,7 @@ export function recordActions(record: Record): RecordAction[] {
   const response = record.value
   if (response.status === 'accepted' && response.match) return ['write', 'details']
   if (!isActiveResponse(response)) return []
-  if (response.viewerRole === 'author') return response.profile ? ['accept', 'decline'] : ['decline']
+  if (response.viewerRole === 'author') return response.profile && !response.interactionRestricted ? ['accept', 'decline'] : ['decline']
   return response.viewerRole === 'responder' ? ['view'] : []
 }
 

@@ -355,7 +355,8 @@ def test_blocked_photo_and_user_cannot_be_matched(members, migration_engine):
             .where(User.id == uuid.UUID(bb["user"]["id"]))
             .values(account_status="blocked")
         )
-    assert b.get("/api/v1/me/responses").status_code == 403
+    # D81: own history remains readable; new interactions remain forbidden.
+    assert b.get("/api/v1/me/responses").status_code == 200
     assert decide(a, aa, entry, "decline").status_code == 200
 
 

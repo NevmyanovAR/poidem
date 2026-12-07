@@ -209,6 +209,14 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     reliability: () => readConnection(() => client.reliability()),
   }), [client, readConnection])
   const admin = useMemo<AppContextValue['admin']>(() => ({
+    requestLegacyReview: (...args) => readConnection(() => client.requestLegacyReview(...args)),
+    ownModeration: (...args) => readConnection(() => client.ownModeration(...args)),
+    requestModerationReview: (...args) => readConnection(() => client.requestModerationReview(...args)),
+    moderationParticipant: (...args) => readConnection(() => client.moderationParticipant(...args)),
+    moderationImpose: (...args) => readConnection(() => client.moderationImpose(...args)),
+    moderationCase: (...args) => readConnection(() => client.moderationCase(...args)),
+    moderationResolve: (...args) => readConnection(() => client.moderationResolve(...args)),
+    moderationQueue: (...args) => readConnection(() => client.moderationQueue(...args)),
     meetingReviews: (...args) => readConnection(() => client.meetingReviews(...args)),
     meetingReview: (...args) => readConnection(() => client.meetingReview(...args)),
     meetingReviewNote: (...args) => readConnection(() => client.meetingReviewNote(...args)),

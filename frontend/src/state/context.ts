@@ -8,7 +8,7 @@ export interface AppContextValue {
   erasure: Pick<ApiClient, 'erasureRequest' | 'createErasure' | 'erasureOwnAction' | 'erasureStatus' | 'erasureQueue' | 'erasureDetail' | 'erasureDecision' | 'retainedProfile' | 'mediaUrl'>
   verification: Pick<ApiClient, 'verificationStatus' | 'verificationChallenge' | 'verificationSubmit' | 'verificationWithdraw' | 'verificationQueue' | 'verificationDetail' | 'verificationDecision' | 'mediaUrl'>
   places: Pick<ApiClient, 'searchPlaces' | 'resolvePlace' | 'proposePlace' | 'cataloguePlaces' | 'cataloguePlace' | 'editCataloguePlace' | 'decideCataloguePlace' | 'importCatalogue' | 'placeChecks' | 'decidePlaceCheck'>
-  admin: Pick<ApiClient, 'meetingReviews' | 'meetingReview' | 'meetingReviewNote' | 'adminAnalytics' | 'adminExport' | 'adminUsers' | 'adminUser' | 'adminPlans' | 'adminPlan' | 'adminSystem' | 'adminTeam' | 'adminRole' | 'adminAudit' | 'adminNotifications' | 'adminIdeas' | 'adminCreateIdea' | 'adminEditIdea' | 'adminIdeaCommand' | 'adminIdeaPhoto' | 'mediaUrl'>
+  admin: Pick<ApiClient, 'ownModeration' | 'requestLegacyReview' | 'requestModerationReview' | 'moderationParticipant' | 'moderationImpose' | 'moderationCase' | 'moderationResolve' | 'moderationQueue' | 'meetingReviews' | 'meetingReview' | 'meetingReviewNote' | 'adminAnalytics' | 'adminExport' | 'adminUsers' | 'adminUser' | 'adminPlans' | 'adminPlan' | 'adminSystem' | 'adminTeam' | 'adminRole' | 'adminAudit' | 'adminNotifications' | 'adminIdeas' | 'adminCreateIdea' | 'adminEditIdea' | 'adminIdeaCommand' | 'adminIdeaPhoto' | 'mediaUrl'>
   editorial: Pick<ApiClient, 'ideas' | 'idea' | 'mediaUrl'>
   trackPlanView: (id: string) => Promise<{ recorded: boolean }>
   navigationSummary: NavigationSummary | null

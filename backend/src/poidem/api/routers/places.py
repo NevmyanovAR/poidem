@@ -138,10 +138,13 @@ async def checks(
     state: Literal["pending", "confirmed", "unconfirmed"] | None = None,
     offset: int = Query(0, ge=0, le=100000),
     limit: int = Query(20, ge=1, le=50),
+    identity: uuid.UUID | None = None,
 ):
     from poidem.services import place_review
 
-    return await place_review.listing(session, actor, state, offset, limit, request_id(request))
+    return await place_review.listing(
+        session, actor, state, offset, limit, request_id(request), identity
+    )
 
 
 @router.post("/admin/place-checks/{identity}/decision")

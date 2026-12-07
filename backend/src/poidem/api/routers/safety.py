@@ -73,7 +73,9 @@ async def admin_reports(
 
 @router.get("/admin/reports/{report_id}")
 async def admin_report(report_id: uuid.UUID, actor: Authenticated, session: Session):
-    return await safety.admin_detail(session, actor, report_id)
+    result = await safety.admin_detail(session, actor, report_id)
+    await safety.audit_read(session, actor, report_id, "moderation_report_read")
+    return result
 
 
 @router.get("/admin/reports/{report_id}/photo")
@@ -81,8 +83,38 @@ async def report_photo(
     report_id: uuid.UUID, actor: Authenticated, session: Session, request: Request
 ):
     photo = await safety.admin_photo(session, actor, report_id)
+    content = await candidates.photo_content(photo, request.app.state.settings)
+    await safety.audit_read(session, actor, report_id, "moderation_report_photo_read")
     return Response(
-        await candidates.photo_content(photo, request.app.state.settings), media_type="image/jpeg"
+        content,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "no-store",
+            "Vary": "Cookie",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/admin/reports/{report_id}/current-photo/{photo_id}")
+async def current_report_photo(
+    report_id: uuid.UUID,
+    photo_id: uuid.UUID,
+    actor: Authenticated,
+    session: Session,
+    request: Request,
+):
+    photo = await safety.admin_current_photo(session, actor, report_id, photo_id)
+    content = await candidates.photo_content(photo, request.app.state.settings)
+    await safety.audit_read(session, actor, report_id, "moderation_report_current_photo_read")
+    return Response(
+        content,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "no-store",
+            "Vary": "Cookie",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

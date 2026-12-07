@@ -1,13 +1,9 @@
+import { ModerationWorkspace } from '../components/admin/ModerationWorkspace'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Activity, ArrowLeft, BarChart3, LayoutDashboard, ListChecks, ShieldCheck, Users, Image, UsersRound, MapPin } from 'lucide-react'
+import { Activity, ArrowLeft, BarChart3, LayoutDashboard, ListChecks, ShieldCheck, Users, Image, UsersRound } from 'lucide-react'
 import { useAppData } from '../state/context'
 import { Brand, EmptyState } from '../components/ui'
-import { PlacesPanel } from '../components/admin/Places'
-import { PhotoVerificationQueue } from '../components/admin/PhotoVerificationQueue'
-import { MeetingReviews } from '../components/admin/MeetingReviews'
-import { ErasureQueue } from '../components/admin/ErasureQueue'
-import { AdminModeration } from './AdminModeration'
 import { AnalyticsPanel } from '../components/admin/Analytics'
 import { Directory } from '../components/admin/Directory'
 import { SystemPanel } from '../components/admin/System'
@@ -19,7 +15,7 @@ import { Loading } from '../components/admin/States'
 import { NotificationSettings } from '../components/admin/NotificationSettings'
 import '../admin.css'
 
-const sections = [['overview', 'Обзор', LayoutDashboard], ['analytics', 'Аналитика', BarChart3], ['users', 'Пользователи', Users], ['plans', 'Планы', ListChecks], ['moderation', 'Модерация', ShieldCheck], ['system', 'Система', Activity], ['inspiration', 'Вдохновение', Image], ['team', 'Команда', UsersRound], ['places', 'Проверка мест', MapPin], ['erasure', 'Удаление аккаунтов', Users]] as const
+const sections = [['overview', 'Обзор', LayoutDashboard], ['analytics', 'Аналитика', BarChart3], ['users', 'Пользователи', Users], ['plans', 'Планы', ListChecks], ['moderation', 'Модерация', ShieldCheck], ['system', 'Система', Activity], ['inspiration', 'Вдохновение', Image], ['team', 'Команда', UsersRound]] as const
 
 export function Admin() {
   const { authorization } = useAppData()
@@ -36,8 +32,8 @@ function Workspace() {
   const refreshAccess = access.refresh
   useEffect(() => { const refresh = () => { if (document.visibilityState === 'visible') refreshAccess() }; window.addEventListener('focus', refresh); const timer = window.setInterval(refresh, 30000); return () => { window.removeEventListener('focus', refresh); clearInterval(timer) } }, [refreshAccess])
   const permissions = access.data?.permissions ?? []
-  const available = sections.filter(([key]) => permissions.includes(key === 'overview' ? 'analytics' : key === 'inspiration' ? 'editorial' : key === 'places' || key === 'erasure' ? 'moderation' : key))
-  const section = available.find(([key]) => key === params.get('section'))?.[0] ?? available[0]?.[0]
+  const available = sections.filter(([key]) => permissions.includes(key === 'overview' ? 'analytics' : key === 'inspiration' ? 'editorial' : key))
+  const section = available.find(([key]) => key === (['places', 'erasure'].includes(params.get('section') ?? '') ? 'moderation' : params.get('section')))?.[0] ?? available[0]?.[0]
   const [period, setPeriod] = useState(() => range(30))
   if (access.error) return <div className="admin-denied"><EmptyState title="Доступ ограничен" action="На главную" to="/home">{access.error}</EmptyState><button className="text-link" onClick={access.refresh}>Проверить доступ ещё раз</button></div>
   if (!access.data) return <Loading />
@@ -47,9 +43,7 @@ function Workspace() {
       {permissions.includes('moderation') && <NotificationSettings />}
       {(section === 'overview' || section === 'analytics') && <AnalyticsPanel detailed={section === 'analytics'} period={period} onPeriod={setPeriod} onModeration={permissions.includes('moderation') ? () => setParams({ section: 'moderation' }) : undefined} />}
       {(section === 'users' || section === 'plans') && <Directory key={section} kind={section} />}
-      {section === 'moderation' && <><div className="plans-tabs filter-row"><button className={!['photos', 'reviews'].includes(params.get('tab') ?? '') ? 'chip selected' : 'chip'} onClick={() => setParams({ section: 'moderation' })}>Жалобы</button><button className={params.get('tab') === 'photos' ? 'chip selected' : 'chip'} onClick={() => setParams({ section: 'moderation', tab: 'photos' })}>Проверка фото</button><button className={params.get('tab') === 'reviews' ? 'chip selected' : 'chip'} onClick={() => setParams({ section: 'moderation', tab: 'reviews' })}>Отзывы о встречах</button></div>{params.get('tab') === 'photos' ? <PhotoVerificationQueue /> : params.get('tab') === 'reviews' ? <MeetingReviews /> : <AdminModeration />}</>}
-      {section === 'places' && <PlacesPanel />}
-      {section === 'erasure' && <ErasureQueue />}
+      {section === 'moderation' && <ModerationWorkspace />}
       {section === 'system' && <SystemPanel />}
       {section === 'inspiration' && <EditorialPanel />}
       {section === 'team' && <TeamPanel onChanged={access.refresh} />}

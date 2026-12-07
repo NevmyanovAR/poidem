@@ -175,6 +175,7 @@ def test_reference_data_is_read_only_and_excludes_disabled_rows(client, migratio
 
 def test_health_does_not_publish_personal_data(client, migration_engine):
     with migration_engine.connect() as connection:
-        assert connection.scalar(text("SELECT current_database()")) == "poidem_test"
+        assert connection.scalar(text("SELECT current_database()")) == migration_engine.url.database
+        assert migration_engine.url.database.endswith("_test")
     response = client.get("/health")
     assert set(response.json()) == {"status", "database", "migrations"}

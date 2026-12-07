@@ -247,7 +247,11 @@ def test_repeated_publish_views_and_export_have_no_duplicate_measurements(
     assert read(a)["metrics"] == read(a)["metrics"]
 
 
-def test_related_reports_and_existing_decisions_stay_scoped(operator, members):
+def test_related_reports_and_existing_decisions_stay_scoped(
+    operator, members, clients, migration_engine
+):
+    from test_erasure_safety_stage131 import staff_member
+
     a, aa = operator
     b, bb = members[1]
     plan = published(members)
@@ -274,8 +278,15 @@ def test_related_reports_and_existing_decisions_stay_scoped(operator, members):
             json={"action": "hide_plan", "reason": "Проверенное нарушение"},
             headers=headers(aa),
         ).status_code
-        == 200
+        == 403
     )
+    reviewer, account = staff_member(clients, migration_engine, "owner")
+    result = reviewer.post(
+        f"/api/v1/admin/reports/{identity}/decision",
+        json={"action": "hide_plan", "reason": "Проверенное нарушение"},
+        headers=headers(account),
+    )
+    assert result.status_code == 200, result.text
     assert a.get(f"/api/v1/admin/plans/{plan['id']}").json()["moderation_status"] == "rejected"
     assert metrics(read(a))["pending_reports"]["value"] == 0
 

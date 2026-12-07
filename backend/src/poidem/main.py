@@ -24,6 +24,7 @@ from poidem.api.routers import (
     feedback_moderation,
     health,
     meetings,
+    moderation_actions,
     photo_verification,
     places,
     plans,
@@ -93,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(feedback_moderation.router)
     app.include_router(activity.router)
     app.include_router(safety.router)
+    app.include_router(moderation_actions.router)
     # Последний добавленный middleware оборачивает остальные.
     app.add_middleware(ExceptionBoundaryMiddleware)
     app.add_middleware(BodyLimitMiddleware, photo_max_bytes=settings.photo_max_bytes)

@@ -133,7 +133,7 @@ async def read(session, actor, match_id, cursor=None):
 
 
 async def locked(session, actor, match_id):
-    await lock_actor(session, actor)
+    await lock_actor(session, actor, active=False)
     first = await connections.match_record(session, actor, match_id)
     plan = await session.scalar(
         select(Plan)
@@ -368,6 +368,9 @@ async def expire(session, match):
 
 
 async def propose(session, actor, match_id, payload):
+    from poidem.services.restrictions import require_social
+
+    await require_social(session, actor.user_id)
     match, plan = await locked(session, actor, match_id)
     await safety.require_interaction(session, match.author_id, match.responder_id)
     if (

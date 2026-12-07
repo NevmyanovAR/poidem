@@ -20,7 +20,7 @@ from poidem.db.models import (
     Report,
     User,
 )
-from poidem.services import admin_permissions
+from poidem.services import admin_permissions, restrictions
 
 
 def current_photo_id():
@@ -220,6 +220,9 @@ async def user_detail(session, actor, identity):
     user, name, profile_state, photo_id = row
     return {
         "id": user.id,
+        "age": await session.scalar(select(Profile.age).where(Profile.user_id == identity)),
+        "effective_restricted": user.account_status == "blocked"
+        or await restrictions.blocked(session, identity),
         "name": name,
         "state": user.account_status,
         "created_at": user.created_at,

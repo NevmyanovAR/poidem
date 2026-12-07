@@ -6,6 +6,8 @@
 deploy/production.env
 deploy/production.env.*
 !deploy/production.env.example
+deploy/photo-policy*.json
+!deploy/photo-policy.example.json
 deploy/letsencrypt/
 deploy/acme/
 deploy/releases/

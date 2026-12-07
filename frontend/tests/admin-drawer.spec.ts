@@ -1,3 +1,4 @@
+import { moderationPage } from './helpers/moderationQueue'
 import { expect, test, type Page } from '@playwright/test'
 import { author, planId, responder, launch, scenario } from './connectionScenario'
 
@@ -17,13 +18,14 @@ async function setup(page: Page) {
   await page.route('**/api/v1/admin/**', async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname.replace('/api/v1/admin/', '')
     const json = (value: unknown, status = 200) => route.fulfill({ json: value, status })
+    if (path === 'moderation/queue') { const kind = url.searchParams.get('kind'); return json(kind === 'photos' ? moderationPage('photos', photos.map(p => ({ id:p.id, title:p.user_name, state:p.state }))) : kind === 'places' ? moderationPage('places', checks.map(p => ({ id:p.id, title:p.name, state:p.status }))) : moderationPage('reports', [])) }
     if (path === 'session') return json({ role: 'owner', permissions: ['analytics', 'users', 'plans', 'moderation', 'system', 'editorial', 'team'] })
     if (path === 'plans') return json({ items: plans, total: 25, next_cursor: null })
     if (path.startsWith('plans/')) return json(plans.find(p => p.id === path.slice(6)))
     if (path === 'users') return json({ items: [profile], total: 1, next_cursor: null })
     if (path.startsWith('users/')) return json(profile)
     if (path === 'audit') return json({ items: [], total: 0, next_offset: null })
-    if (path === 'place-checks') return json({ items: checks, total: 25, next_offset: null })
+    if (path === 'place-checks') return json({ items: url.searchParams.has('identity') ? checks.filter(p => p.id === url.searchParams.get('identity')) : checks, total: 25, next_offset: null })
     if (path.startsWith('place-checks/') && path.endsWith('/decision')) { state.writes.push(req.postDataJSON()); return json(checks[0]) }
     if (path === 'photo-verifications') return json({ items: photos, next_offset: null })
     if (path.startsWith('photo-verifications/') && path.includes('/photo/')) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400" fill="#550707"/><circle cx="150" cy="140" r="60" fill="#B8E4FF"/></svg>' })
@@ -72,8 +74,7 @@ test('plans, place checks and photo requests immediately open a viewport panel a
     await page.setViewportSize({ width, height: width > 1000 ? 900 : 844 })
     for (const kind of ['plans', 'places', 'photos']) {
       await launch(page, kind === 'photos' ? '/admin?section=moderation&tab=photos' : `/admin?section=${kind}`)
-      if (kind === 'photos') await page.getByRole('button', { name: 'Проверка фото', exact: true }).click()
-      const trigger = kind === 'plans' ? page.getByRole('button', { name: `Открыть ${title} · 25`, exact: true }) : page.getByRole('button', { name: kind === 'places' ? 'Проверить сведения' : 'Открыть заявку', exact: true }).last()
+      const trigger = kind === 'plans' ? page.getByRole('button', { name: `Открыть ${title} · 25`, exact: true }) : page.getByRole('button', { name: 'Открыть задачу', exact: true }).last()
       await trigger.scrollIntoViewIfNeeded()
       const before = await page.evaluate(() => ({ y: scrollY, x: scrollX }))
       await trigger.click()
@@ -139,10 +140,10 @@ test('Escape, browser Back, Telegram Back and keyboard preserve filters and tabl
 test('photo drawer handles loading, late replies, errors, zoom and nested confirmations without losing context', async ({ page }) => {
   const state = await setup(page)
   await launch(page, '/admin?section=moderation')
-  await page.getByRole('button', { name: 'Проверка фото', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Тип задачи' }).selectOption('photos')
   let release!: () => void
   state.photoGate = new Promise<void>(resolve => { release = resolve })
-  const trigger = page.getByRole('button', { name: 'Открыть заявку', exact: true }).first()
+  const trigger = page.getByRole('button', { name: 'Открыть задачу', exact: true }).first()
   await trigger.click()
   await expect(page.locator('.admin-drawer [role=status]')).toHaveText('Загружаем заявку…')
   await page.keyboard.press('Escape')
@@ -177,21 +178,21 @@ test('photo drawer handles loading, late replies, errors, zoom and nested confir
 test('place approval stays visible and requires one click in a reduced viewport', async ({ page }) => {
   const state = await setup(page)
   await launch(page, '/admin?section=places')
-  await page.getByRole('button', { name: 'Проверить сведения', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Открыть задачу', exact: true }).first().click()
   await expect(page.getByRole('button', { name: 'Подтвердить место', exact: true })).toBeEnabled()
   await page.setViewportSize({ width: 320, height: 400 })
   await visiblePanel(page, 320)
   await expect(page.getByRole('button', { name: 'Подтвердить место', exact: true })).toBeInViewport()
   await page.getByRole('button', { name: 'Подтвердить место', exact: true }).click()
   await expect(page.locator('dialog.modal')).toHaveCount(0)
-  await expect(page.locator('.admin-drawer')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Следующая задача' })).toBeVisible()
   expect(state.writes).toEqual([{ expected_revision: 3, expected_version: 7, decision: 'confirmed', reason: '', evidence_confirmed: true }])
 })
 
 test('catalogue duplicate switches within one panel and returns to the original list trigger', async ({ page }) => {
   await setup(page)
   await launch(page, '/admin?section=places')
-  await page.getByText('Сохранённый каталог', { exact: true }).click()
+  await page.getByText('Сохранённый каталог мест', { exact: true }).click()
   const trigger = page.getByRole('button', { name: 'Рассмотреть место', exact: true }).first()
   await trigger.click()
   await expect(page.getByLabel('Название места', { exact: true })).toHaveValue('Синтетический музей a')
@@ -201,5 +202,5 @@ test('catalogue duplicate switches within one panel and returns to the original 
   await page.keyboard.press('Escape')
   await expect(page.locator('.admin-drawer')).toHaveCount(0)
   await expect(trigger).toBeFocused()
-  await expect(page.locator('details').filter({ has: page.getByText('Сохранённый каталог', { exact: true }) })).toHaveAttribute('open', '')
+  await expect(page.locator('details').filter({ has: page.getByText('Сохранённый каталог мест', { exact: true }) })).toHaveAttribute('open', '')
 })

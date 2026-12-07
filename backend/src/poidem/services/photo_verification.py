@@ -129,6 +129,16 @@ async def status(session, actor, settings):
     if entry:
         await expire(session, entry)
     confirmed = await verified(session, profile)
+    photo = await session.get(Photo, profile.photo_id) if profile else None
+    unavailable_reason = (
+        "Новый сбор временно выключен или условия ещё не согласованы"
+        if not enabled(settings)
+        else "Сначала сохрани анкету с основной фотографией"
+        if not profile
+        else "Основная фотография временно недоступна. Проверь её в анкете"
+        if not photo or photo.processing_status != "ready"
+        else None
+    )
     state = "verified" if confirmed else "unverified"
     if entry and not confirmed and entry.consent_revoked_at is None:
         state = (
@@ -148,7 +158,8 @@ async def status(session, actor, settings):
     await session.commit()
     return {
         "photo_id": str(profile.photo_id) if profile else None,
-        "available": enabled(settings) and user.account_status == "active",
+        "available": unavailable_reason is None and user.account_status in ("active", "blocked"),
+        "unavailable_reason": unavailable_reason,
         "state": state,
         "photo_verified": confirmed,
         "consent_version": settings.photo_verification_consent_version if enabled(settings) else "",
@@ -165,7 +176,7 @@ async def status(session, actor, settings):
 
 async def challenge(session, actor, payload, settings):
     require_enabled(settings)
-    await lock_actor(session, actor)
+    await lock_actor(session, actor, active=False)
     profile = await session.get(Profile, actor.user_id)
     if not profile:
         raise AppError(409, "PROFILE_REQUIRED", "Сначала сохрани анкету и основное фото")
@@ -226,7 +237,7 @@ async def challenge(session, actor, payload, settings):
     return dto(entry)
 
 
-async def own_entry(session, actor, identity, *, active=True):
+async def own_entry(session, actor, identity, *, active=False):
     await lock_actor(session, actor, active=active)
     entry = await session.scalar(
         select(PhotoVerification)
@@ -355,6 +366,10 @@ async def decide(session, actor, identity, payload, request_id=None):
     if entry.version != payload.expected_version:
         raise AppError(409, "VERIFICATION_VERSION", "Заявка изменилась — обнови её")
     entry.state = payload.decision
+    if payload.decision == "approved":
+        from poidem.services.moderation_actions import complete_photo
+
+        await complete_photo(session, actor, entry, profile, request_id or uuid.uuid4())
     entry.reason_code = payload.reason_code
     entry.reason_comment = payload.comment if payload.reason_code == "other" else None
     entry.reviewed_by = actor.user_id

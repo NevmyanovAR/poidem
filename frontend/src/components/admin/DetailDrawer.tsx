@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useContext, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { EmbeddedDetails } from './taskPanel'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { X } from 'lucide-react'
@@ -13,10 +14,19 @@ interface Props {
   onClose: () => void
   children: ReactNode
   actions?: ReactNode
+  className?: string
 }
 
 // Presentation only: preserve the mounted list, its form values and both scroll axes.
-export function DetailDrawer({ title, status, selectionKey, closeLabel = 'Закрыть подробности', busy = false, returnFocus, onClose, children, actions }: Props) {
+export function DetailDrawer(props: Props) {
+  const embedded = useContext(EmbeddedDetails)
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0 }, [props.selectionKey])
+  if (embedded) return <div className="moderation-embedded-detail"><div className="moderation-embedded-body" ref={body}>{props.status && <p className="small-note" role="status">{props.status}</p>}{props.children}</div>{props.actions && <footer className="admin-drawer-actions">{props.actions}</footer>}</div>
+  return <StandaloneDrawer {...props} />
+}
+
+function StandaloneDrawer({ title, status, selectionKey, closeLabel = 'Закрыть подробности', busy = false, returnFocus, onClose, children, actions, className = '' }: Props) {
   const dialog = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null), content = useRef<HTMLDivElement>(null)
   const callbacks = useRef({ onClose, busy }), close = useRef(() => {})
   const titleId = useId()
@@ -95,7 +105,8 @@ export function DetailDrawer({ title, status, selectionKey, closeLabel = 'Зак
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useLayoutEffect(() => { if (content.current) content.current.scrollTop = 0; heading.current?.focus({ preventScroll: true }) }, [selectionKey])
-  return createPortal(<dialog ref={dialog} className="admin-workspace admin-drawer" aria-labelledby={titleId} aria-busy={busy} onKeyDown={event => {
+  return createPortal(<dialog ref={dialog} className={`admin-workspace admin-drawer ${className}`} aria-labelledby={titleId} aria-busy={busy} onKeyDown={event => {
+    if (event.target instanceof Element && event.target.closest('dialog') !== event.currentTarget) return
     if (event.key !== 'Tab') return
     const targets = [...event.currentTarget.querySelectorAll<HTMLElement>('a[href], button, input, textarea, select, [tabindex]')].filter(node => node.tabIndex >= 0 && !node.matches(':disabled') && node.getClientRects().length > 0)
     event.preventDefault()
@@ -108,7 +119,7 @@ export function DetailDrawer({ title, status, selectionKey, closeLabel = 'Зак
     if (!(link instanceof HTMLAnchorElement) || link.origin !== window.location.origin || link.pathname !== '/admin' || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.defaultPrevented) return
     // The reserved overlay entry becomes the destination; Back still returns to the list.
     event.preventDefault(); navigate(link.pathname + link.search + link.hash, { replace: true })
-  }} onCancel={event => { event.preventDefault(); event.stopPropagation(); close.current() }} onClick={event => { if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left) close.current() }}>
+  }} onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); event.stopPropagation(); close.current() }} onClick={event => { if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left) close.current() }}>
     <header className="admin-drawer-heading"><div><h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>{status && <div className="admin-drawer-status">{status}</div>}</div><button type="button" className="admin-drawer-close" aria-label={closeLabel} disabled={busy} onClick={() => close.current()}><X size={22} aria-hidden="true" /></button></header>
     <div className="admin-drawer-scroll" ref={content}>{children}</div>
     {actions && <footer className="admin-drawer-actions">{actions}</footer>}

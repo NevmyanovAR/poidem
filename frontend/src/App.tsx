@@ -18,6 +18,7 @@ import { Chats } from './pages/Chats'
 import { EmptyState } from './components/ui'
 import { useScreenScroll } from './lib/scrollMemory'
 import { Privacy } from './pages/Privacy'
+import { ModerationNotice, ModerationStatus } from './pages/ModerationStatus'
 
 const Admin = lazy(() => import('./pages/Admin').then(module => ({ default: module.Admin })))
 const CreatePlan = lazy(() => import('./pages/CreatePlan').then(module => ({ default: module.CreatePlan })))
@@ -67,9 +68,11 @@ export default function App() {
       <nav aria-label="Основная навигация" className="desktop-nav">{links.map(link => <NavLink key={link.to} to={link.to === '/plans' ? lastPlans : link.to}>{link.text}{badge(link.to)}</NavLink>)}</nav>
       <div className={`header-account ${pathname === '/profile' ? 'has-settings' : ''}`}><Link className="profile-link" to="/profile" aria-label="Моя анкета">{data.profile ? <img src={data.profile.photo} alt="" /> : <UserRound size={19} />}<span>{data.profile?.name ?? 'Моя анкета'}</span></Link>{pathname === '/profile' && <Link to="/settings" className="settings-link" aria-label="Настройки"><SettingsIcon size={21} /></Link>}</div>
     </div></header>}
+    {!isWelcome && !isAdmin && <ModerationNotice />}
     <main id="main" tabIndex={-1} className={isWelcome ? 'welcome-main' : isAdmin ? 'admin-main' : `main-container${isPlanDetails ? ' plan-detail-main' : ''}${isMain ? ' main-with-create' : ''}${isPolished ? ' polished-ui' : ''}`}><Routes>
       <Route path="/" element={<Welcome />} />
       <Route element={<ProfileSettingsFrame />}>
+        <Route path="/settings/moderation" element={<ModerationStatus />} />
         <Route path="/profile" element={null} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/settings/photo-verification" element={<Suspense fallback={<p role="status">Загружаем проверку фото…</p>}><PhotoVerification /></Suspense>} />
@@ -89,7 +92,7 @@ export default function App() {
       <Route path="/start" element={<Navigate to="/" replace />} />
       <Route path="*" element={<EmptyState title="Кажется, мы свернули не туда" action="На главную" to="/home">Такой страницы нет. Но хороший план обязательно найдётся</EmptyState>} />
     </Routes></main>
-    {!isWelcome && !isAdmin && <>{!isPlanDetails && location.pathname !== '/settings/photo-verification' && <footer className="site-footer"><Brand /><span>Сначала — что делать. Потом — с кем</span></footer>}
+    {!isWelcome && !isAdmin && <>{!isPlanDetails && !['/settings/photo-verification', '/settings/moderation'].includes(location.pathname) && <footer className="site-footer"><Brand /><span>Сначала — что делать. Потом — с кем</span></footer>}
       <nav className="mobile-nav" ref={mobileNav} aria-label="Мобильная навигация">{links.map(({ to, text, icon: Icon }) => <NavLink key={to} to={to === '/plans' ? lastPlans : to}><span className="nav-icon"><Icon size={21} />{badge(to)}</span><span>{text}</span></NavLink>)}</nav>
       {isMain && <Link className="create-fab" to="/create" aria-label="Создать свой план"><Plus size={25} /></Link>}</>}
     <div className={`toast ${toast ? 'is-visible' : ''}`} role="status" aria-live="polite">{toast}</div>

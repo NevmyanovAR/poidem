@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { moderationPage } from './helpers/moderationQueue'
 import { author, launch, scenario } from './connectionScenario'
 
 test('staff subscription is explicit, survives reload and handles a failed update', async ({ page }) => {
@@ -6,6 +7,7 @@ test('staff subscription is explicit, survives reload and handles a failed updat
   const state = { enabled: false, version: 3, writes: 0, fail: true }
   await page.route('**/api/v1/admin/**', async route => {
     const path = new URL(route.request().url()).pathname
+    if (path === '/api/v1/admin/moderation/queue') return route.fulfill({ json: moderationPage('reports', []) })
     if (path.endsWith('/session')) return route.fulfill({ json: { role: 'moderator', permissions: ['moderation'] } })
     if (path.endsWith('/notification-settings')) {
       if (route.request().method() === 'PUT') {

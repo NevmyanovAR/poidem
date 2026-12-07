@@ -38,6 +38,8 @@ async def unread(session, actor, match):
 
 
 async def state(session, actor, match_id):
+    from poidem.services import restrictions
+
     match = await connections.match_record(session, actor, match_id)
     thread = await session.get(ChatThread, match_id)
     if not thread:
@@ -66,6 +68,9 @@ async def state(session, actor, match_id):
         other_last_read_sequence=reads.get("responder" if role == "author" else "author", 0),
         unread_count=await unread(session, actor, match),
         can_send=other.account_status == "active"
+        and not await restrictions.blocked(session, actor.user_id)
+        and not await restrictions.blocked(session, other.id)
+        and not await session.scalar(select(restrictions.hidden_plan(plan.id)))
         and not await safety.blocked(session, match.author_id, match.responder_id)
         and plan.moderation_status in plans.VISIBLE_MODERATION,
         meeting_cancelled=plan.publication_status == "cancelled",
@@ -109,6 +114,8 @@ async def messages(session, actor, match_id, *, before=None, after=None, limit=3
 
 
 async def send(session, actor, match_id, payload, maximum):
+    from poidem.services.restrictions import hidden_plan
+
     await lock_actor(session, actor)
     match = await connections.match_record(session, actor, match_id)
     thread = await session.scalar(
@@ -136,6 +143,10 @@ async def send(session, actor, match_id, payload, maximum):
     await safety.require_interaction(session, actor.user_id, other_id)
     other = await session.get(User, other_id)
     plan = await session.get(Plan, match.plan_id)
+    if await session.scalar(select(hidden_plan(plan.id))):
+        raise AppError(
+            403, "CHAT_RESTRICTED", "План временно недоступен; история переписки сохранена"
+        )
     if other.account_status != "active" or plan.moderation_status not in plans.VISIBLE_MODERATION:
         raise AppError(403, "CHAT_RESTRICTED", "Отправка сообщений в этой переписке ограничена")
     await rate_limit(session, f"chat:{actor.user_id}", maximum)

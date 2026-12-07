@@ -60,6 +60,13 @@ SUPPRESSION_CODES = tuple(
     }
 )
 READ_ACTIONS = (
+    "moderation.participant_read",
+    "moderation.participant_photo_read",
+    "moderation.case_read",
+    "moderation_queue_read",
+    "moderation_report_read",
+    "moderation_report_photo_read",
+    "moderation_report_current_photo_read",
     "admin_analytics_read",
     "admin_user_read",
     "admin_user_photo_read",
@@ -69,6 +76,7 @@ READ_ACTIONS = (
     "place_read",
 )
 KIND_LABELS = {
+    "own_moderation_decision": "Решение по собственному аккаунту",
     "backup_failure": "Ошибка резервного копирования",
     "moderation_daily": "Ежедневная сводка модерации",
     "moderation_urgent": "Срочное обращение модерации",

@@ -406,7 +406,7 @@ def test_all_counters_ignore_historical_and_private_records(
         async with db.sessions() as session:
             result = await service.counters(session)
             assert {key: result[key] for key in service.LABELS} == {
-                key: 1 for key in service.LABELS
+                key: 0 if key == "cases" else 1 for key in service.LABELS
             }
             assert result["total"] == 6 and result["photos_expiring"] == 1
 

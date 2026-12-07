@@ -178,6 +178,7 @@ async def detail(identity: uuid.UUID, actor: Authenticated, session: Session, re
     result = {
         **service.dto(entry),
         "user_name": name or "Анкета недоступна",
+        "user_id": str(entry.user_id),
         "primary_url": f"/api/v1/admin/photo-verifications/{entry.id}/photo/primary"
         if available
         else None,
@@ -188,6 +189,51 @@ async def detail(identity: uuid.UUID, actor: Authenticated, session: Session, re
             entry.state == "pending" and entry.user_id != actor.user_id and available
         ),
     }
+    from poidem.db.models import UserRestriction
+    from poidem.services import restrictions
+
+    result["correction_required"] = bool(
+        await session.scalar(
+            select(UserRestriction.id)
+            .where(
+                UserRestriction.user_id == entry.user_id,
+                UserRestriction.action_code == "require_photo",
+                UserRestriction.baseline_photo_id != entry.photo_id,
+                UserRestriction.baseline_photo_revision < entry.photo_revision,
+                restrictions.active(service.now()),
+            )
+            .limit(1)
+        )
+    )
+    current_profile = await session.get(Profile, entry.user_id)
+    from poidem.db.models import Photo, User
+
+    current_photo = await session.get(Photo, current_profile.photo_id) if current_profile else None
+    current = bool(
+        current_profile
+        and current_photo
+        and entry.photo_id == current_photo.id
+        and entry.photo_revision == current_profile.photo_revision
+        and entry.photo_content_version == current_photo.content_version
+    )
+    reviewer = await session.get(User, actor.user_id)
+    target = await session.get(User, entry.user_id)
+    owner_required = bool(
+        result["correction_required"]
+        and target
+        and target.role_code != "user"
+        and reviewer.role_code != "owner"
+    )
+    result["can_decide"] = result["can_decide"] and current and not owner_required
+    result["decision_unavailable_reason"] = (
+        "Исправление ограничения сотрудника рассматривает владелец"
+        if owner_required
+        else "Собственную фотографию должен проверить другой сотрудник"
+        if entry.user_id == actor.user_id
+        else "Фото изменилось, проверка закончилась или материалы недоступны"
+        if not result["can_decide"]
+        else None
+    )
     session.add(
         AdminAuditLog(
             actor_id=actor.user_id,

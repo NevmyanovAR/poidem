@@ -8,6 +8,8 @@ export interface SafetyContext {
 }
 export interface SafetyReport { id: string; state: 'pending' | 'reviewed'; target_type: SafetyTarget; reason_code: ReportReason; created_at: string }
 export interface ReportDetail extends SafetyReport {
+  action_unavailable_reason?: string | null
+  current?: { subject: { user_id?: string; name: string; age: number; bio: string; interests: string[]; version: number; photo_url: string | null } | null; subject_unavailable: boolean; plan: { id: string; title: string; description: string; place: string; starts_at: string; version: number; publication_status: string; moderation_status: string } | null }
   comment: string | null
   evidence: { name?: string; age?: number; bio?: string; photo_id?: string; title?: string; description?: string; place?: string; starts_at?: string; reported_message_id?: string; messages?: { id: string; text: string; speaker: 'reporter' | 'reported'; created_at: string }[] }
   can_hide_plan: boolean

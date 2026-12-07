@@ -122,7 +122,7 @@ async def upload_photo(
         content = await file.read(settings.photo_max_bytes + 1)
     finally:
         await file.close()
-    await lock_actor(session, actor)
+    await lock_actor(session, actor, active=False)
     await rate_limit(session, f"photo:{actor.user_id}", settings.photo_requests_per_minute)
     async with request.app.state.photo_limiter:
         prepared = await anyio.to_thread.run_sync(

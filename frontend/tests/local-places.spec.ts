@@ -1,3 +1,4 @@
+import { moderationPage } from './helpers/moderationQueue'
 import { expect, test, type Page } from '@playwright/test'
 import { scenario, author } from './connectionScenario'
 import type { CataloguePlace } from '../src/api/places'
@@ -11,6 +12,7 @@ async function setup(page: Page) {
     const path = new URL(route.request().url()).pathname, method = route.request().method()
     const json = (value: unknown) => route.fulfill({ json: value })
     if (path === '/api/v1/admin/place-checks') return json({ items: [], total: 0, next_offset: null })
+    if (path === '/api/v1/admin/moderation/queue') return json(moderationPage('places', []))
     if (path === '/api/v1/admin/session') return json({ role: 'moderator', permissions: ['moderation'] })
     if (path === '/api/v1/places/search') return json({ items: state.place?.status === 'approved' ? [checked()] : [], attribution: '' })
     if (path === '/api/v1/places/proposals') {
@@ -43,7 +45,7 @@ test('moderator reviews, edits, approves and hides local places and imports chec
   const state = await setup(page)
   state.place = { id: '00000000-0000-4000-8000-000000006001', name: 'Синтетический музей', address: 'Примерная улица, 1', city: 'Тестовый город', category: 'museum', category_label: 'Музей', status: 'pending', version: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), reviewed_at: null, reason: null }
   await launch(page, '/admin?section=places')
-  await page.getByText('Сохранённый каталог', { exact: true }).click()
+  await page.getByText('Сохранённый каталог мест', { exact: true }).click()
   await page.getByRole('button', { name: 'Рассмотреть место' }).click()
   await page.getByRole('textbox', { name: 'Название места' }).fill('Уточнённый синтетический музей')
   await page.getByRole('textbox', { name: 'Причина решения или изменения' }).fill('Проверены адрес и публичный доступ')

@@ -9,6 +9,7 @@ import { useResource } from '../components/admin/common'
 import { verificationLabels } from '../api/verification'
 import type { VerificationRequest } from '../api/verification'
 import { PhotoVerified } from '../components/PhotoVerified'
+import { PhotoCorrectionCard } from '../components/VerificationInvitation'
 import '../verification.css'
 
 export function PhotoVerification() {
@@ -18,9 +19,11 @@ export function PhotoVerification() {
 }
 
 function VerificationFlow() {
-  const { verification } = useAppData()
+  const { verification, admin } = useAppData()
   const load = useCallback(() => verification.verificationStatus(), [verification])
   const resource = useResource('photo-verification', load)
+  const loadDecisions = useCallback(() => admin.ownModeration(), [admin])
+  const decisions = useResource('photo-corrections', loadDecisions)
   const [showWithdraw, setShowWithdraw] = useState(false)
   const [showTerms, setShowTerms] = useState(false)
   const [agreedVersion, setAgreedVersion] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -28,7 +31,9 @@ function VerificationFlow() {
   const [challenge, setChallenge] = useState<VerificationRequest | null>(null)
   const [shot, setShot] = useState<{ file: File; url: string } | null>(null), [camera, setCamera] = useState(false)
   const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream | null>(null), epoch = useRef(0)
+  const flight = useRef(false)
   useAutoRefresh(resource.refresh, !camera && !shot && !busy && !showWithdraw && !showTerms)
+  useAutoRefresh(decisions.refresh, !camera && !shot && !busy && !showWithdraw && !showTerms)
   const stop = useCallback(() => { epoch.current++; stream.current?.getTracks().forEach(track => track.stop()); stream.current = null; setCamera(false) }, [])
   useEffect(() => () => { epoch.current++; stream.current?.getTracks().forEach(track => track.stop()) }, [])
   useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url) }, [shot])
@@ -40,12 +45,13 @@ function VerificationFlow() {
     }
   }, [camera, stop])
   function recoverRequest(reason: unknown) {
-    if (reason instanceof ApiError && ['CONSENT_CHANGED', 'VERIFICATION_EXPIRED'].includes(reason.code)) {
+    if (reason instanceof ApiError && ['CONSENT_CHANGED', 'VERIFICATION_EXPIRED', 'PHOTO_VERIFICATION_UNAVAILABLE'].includes(reason.code)) {
       stop(); setShot(null); setChallenge(null); setAgreedVersion(''); resource.refresh()
     }
   }
   async function startCamera() {
-    if (!agreed || !resource.data?.available || busy) return
+    if (!agreed || !resource.data?.available || busy || flight.current) return
+    flight.current = true
     setBusy(true); setError('')
     const turn = ++epoch.current
     try {
@@ -63,7 +69,7 @@ function VerificationFlow() {
       const name = reason instanceof DOMException ? reason.name : ''
       setError(name === 'NotAllowedError' ? 'Доступ к камере запрещён. Разреши камеру в настройках Telegram или браузера и попробуй ещё раз' : name === 'NotFoundError' ? 'Камера не найдена на этом устройстве' : reason instanceof Error ? reason.message : 'Не удалось открыть камеру')
       stop()
-    } finally { setBusy(false) }
+    } finally { flight.current = false; setBusy(false) }
   }
   async function capture() {
     const turn = epoch.current
@@ -78,27 +84,32 @@ function VerificationFlow() {
     setShot({ file: new File([blob], 'selfie.jpg', { type: 'image/jpeg' }), url: URL.createObjectURL(blob) }); stop()
   }
   async function send() {
-    if (!shot || !challenge || busy) return
+    if (!shot || !challenge || busy || flight.current) return
+    flight.current = true
     setBusy(true); setError('')
     try { await verification.verificationSubmit(challenge.id, shot.file); setShot(null); setChallenge(null); stop(); resource.refresh() }
     catch (reason) { recoverRequest(reason); setError(reason instanceof Error ? reason.message : 'Не удалось отправить снимок') }
-    finally { setBusy(false) }
+    finally { flight.current = false; setBusy(false) }
   }
   const state = resource.data
   const capturing = camera || !!shot
   return <section className="settings-page verification-page" data-capturing={capturing}>
     <Link to="/settings" className="back-link"><ArrowLeft size={16} />Настройки</Link><h1>Подтвердить фото</h1>
+    {!capturing && decisions.data && <PhotoCorrectionCard rows={decisions.data.items} />}
+    {decisions.error && <p className="small-note" role="status">Не удалось загрузить решения по аккаунту. <button className="text-link" onClick={decisions.refresh}>Повторить загрузку решений</button><Link className="text-link" to="/settings/moderation">Открыть решения и разбор</Link></p>}
     {resource.loading && !state && <p role="status">Загружаем статус…</p>}
-    {resource.error && <p role="alert">{resource.error} <button className="text-link" onClick={resource.refresh}>Повторить</button></p>}
+    {resource.error && <p role="alert">{resource.error} <button className="text-link" onClick={resource.refresh}>Повторить</button><Link className="text-link" to="/settings/moderation">Решения и помощь с исправлением</Link></p>}
     {state && <>
       {!capturing && <>{state.photo_verified ? <PhotoVerified value /> : <p className="small-note" role="status">{verificationLabels[state.state]}</p>}
         {state.state === 'pending' && <p>Снимок отправлен. Модератор вручную сравнит его с фото анкеты</p>}
         {state.state === 'rejected' && state.request?.reason && <p>{state.request.reason}</p>}
-        {!state.available && <p>Подтверждение фото пока недоступно</p>}
+        {state.request?.state === 'expired' && state.state !== 'invalidated' && <p>Срок заявки истёк. {state.available ? 'Можно начать заново с новой инструкцией' : 'Новый сбор пока выключен; статус и отзыв согласия остаются доступны'}</p>}
+        {!state.available && <><p>Подтверждение фото пока недоступно</p><p className="small-note">{state.unavailable_reason || 'Новый сбор временно выключен. Статусы и управление согласием доступны'}<Link className="text-link" to="/settings/moderation">Решения и повторный разбор требования</Link></p><button className="text-link" type="button" onClick={resource.refresh}>Обновить доступность</button></>}
       </>}
       {state.available && !['pending', 'verified'].includes(state.state) && <>
         {!capturing && <>
-          <p>Сделай селфи по инструкции. Модератор сравнит его с фото анкеты</p>
+          <p>Настоящие знакомства начинаются с настоящих фотографий</p><p>Сделай селфи по инструкции. Модератор сравнит его с фото анкеты</p>
+          <p className="small-note">Сверка фотографий не подтверждает личность или возраст и не гарантирует безопасность</p>
           <div className="verification-framing" aria-label="Пример кадра: лицо и плечи"><UserRound size={50} strokeWidth={1} /><span>Лицо и плечи в кадре</span></div>
           <label className="verification-agree"><input type="checkbox" checked={agreed} onChange={event => setAgreedVersion(event.target.checked ? state.consent_version : '')} /><span>Соглашаюсь на обработку проверочного снимка <button type="button" className="text-link verification-terms-link" onClick={event => { event.preventDefault(); setShowTerms(true) }}>Условия согласия</button></span></label>
           <button type="button" className="button button-primary" disabled={!agreed || busy} onClick={() => void startCamera()}><Camera size={18} />{busy ? 'Открываем камеру…' : 'Открыть камеру'}</button>
@@ -121,6 +132,6 @@ function VerificationFlow() {
       <p>Выбери хорошее освещение. Лицо и жест должны быть хорошо видны. Документы не нужны</p><p>Это добровольная сверка фотографий, а не проверка личности. Камера и жест не гарантируют защиту от поддельных снимков</p>
     </Modal>}
     {showWithdraw && <Modal title="Отозвать согласие?" decoration={false} onClose={() => { if (!busy) setShowWithdraw(false) }}><p>Проверочные снимки станут недоступны и будут удалены. Отметка подтверждения исчезнет</p><button className="button button-outline" disabled={busy} onClick={async () => { if (!state?.request) return; setBusy(true); setError(''); try { await verification.verificationWithdraw(state.request!); stop(); setShot(null); setChallenge(null); setAgreedVersion(''); resource.refresh(); setShowWithdraw(false) } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось отозвать согласие') } finally { setBusy(false) } }}>Отозвать согласие</button>{error && <p className="field-error" role="alert">{error}</p>}</Modal>}
-    {error && <p className="field-error" role="alert">{error}</p>}
+    {error && <div className="verification-recovery"><p className="field-error" role="alert">{error}</p><p className="small-note">Попробуй ещё раз после устранения ошибки или открой приложение на другом устройстве с камерой. Снимки в личные сообщения присылать не нужно</p><Link className="text-link" to="/settings/moderation">Причины ограничения и повторный разбор</Link></div>}
   </section>
 }

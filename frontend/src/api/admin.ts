@@ -11,7 +11,7 @@ export interface AnalyticsReport {
   meetings: { id: string; value: number }[]
   limitations: string[]
 }
-export interface AdminUser { id: string; name: string | null; state: string; created_at: string; profile_state: string; plans: number; matches: number; related_reports?: number; photo_url?: string | null }
+export interface AdminUser { age?: number | null; effective_restricted?: boolean; id: string; name: string | null; state: string; created_at: string; profile_state: string; plans: number; matches: number; related_reports?: number; photo_url?: string | null }
 export interface AdminPlan { id: string; title: string; category: string; category_code: string; starts_at: string; time_zone: string; publication_status: string; moderation_status: string; responses: number; created_at: string; author: { id: string; name: string | null }; has_reports: boolean; description?: string; place?: string; related_reports?: number }
 export interface AdminPage<T> { items: T[]; total: number; next_cursor: string | null }
 export interface AdminSystem { checked_at: string; api: string; database: string; worker: string; worker_explanation: string; jobs: Record<string, number>; categories?: { id: string; label: string; count: number }[]; heartbeat?: Record<string, { state: string; label: string; last_seen_at: string | null }>; expired_leases?: number; last_sent_at: string | null; oldest_due_at: string | null; errors: { code: string; count: number }[]; audit: AuditEntry[] }

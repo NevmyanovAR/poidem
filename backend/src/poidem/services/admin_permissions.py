@@ -38,4 +38,12 @@ async def require(session, actor, permission=None, *, write=False):
         and permission not in PERMISSIONS.get(user.role_code, ())
     ):
         raise AppError(403, "ADMIN_REQUIRED", "Недостаточно прав для этого раздела")
+    from poidem.services.restrictions import blocked
+
+    if await blocked(session, actor.user_id):
+        raise AppError(
+            403,
+            "ADMIN_RESTRICTED",
+            "Доступ сотрудника временно ограничен; своё решение доступно в настройках",
+        )
     return user

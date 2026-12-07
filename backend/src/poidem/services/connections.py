@@ -46,7 +46,7 @@ async def response_record(session, actor, identity):
 
 
 async def match_record(session, actor, identity):
-    await plans.require_active(session, actor)
+    await plans.require_active(session, actor, allow_blocked=True)
     entry = await session.get(Match, identity)
     if not entry or actor.user_id not in (entry.author_id, entry.responder_id):
         raise missing()
@@ -84,6 +84,7 @@ async def response_profile(session, actor, entry):
 
 async def response_dto(session, actor, entry):
     from poidem.services.archive import is_archived
+    from poidem.services.restrictions import blocked, hidden_plan
 
     row = (await session.execute(plans.joined_plans().where(Plan.id == entry.plan_id))).first()
     plan = row[0] if row else await session.get(Plan, entry.plan_id)
@@ -98,12 +99,26 @@ async def response_dto(session, actor, entry):
         if error.status_code != 404:
             raise
     match = await session.scalar(select(Match).where(Match.response_id == entry.id))
+    peer_id = entry.responder_id if own else entry.plan_author_id
+    peer = await session.get(User, peer_id)
+    viewer = await session.get(User, actor.user_id)
+    participant_unavailable = bool(peer and peer.account_status == "blocked") or await blocked(
+        session, peer_id
+    )
+    interaction_restricted = (
+        participant_unavailable
+        or bool(viewer and viewer.account_status == "blocked")
+        or await blocked(session, actor.user_id)
+        or bool(await session.scalar(select(hidden_plan(entry.plan_id))))
+    )
     display_status = response_display_status(entry, plan, plans.now())
     if display_status == "waiting" and await safety.blocked(
         session, entry.plan_author_id, entry.responder_id
     ):
         display_status = "unavailable"
     return ResponseDTO(
+        interaction_restricted=interaction_restricted,
+        participant_unavailable=participant_unavailable,
         id=entry.id,
         plan_id=entry.plan_id,
         plan=plans.dto(row, actor) if visible else None,
@@ -268,6 +283,8 @@ async def send(session, actor, plan_id, payload, key):
 
 
 async def decide(session, actor, response_id, payload):
+    from poidem.services.restrictions import hidden_plan
+
     await lock_actor(session, actor)
     initial = await response_record(session, actor, response_id)
     if initial.plan_author_id != actor.user_id:
@@ -288,15 +305,19 @@ async def decide(session, actor, response_id, payload):
         return await response_dto(session, actor, entry)
     if entry.status != "waiting":
         raise AppError(409, "RESPONSE_ALREADY_DECIDED", "Ответ уже изменился — обнови список")
-    await safety.require_interaction(session, actor.user_id, entry.responder_id)
+    if target == "accepted" and await session.scalar(select(hidden_plan(plan.id))):
+        raise AppError(403, "PLAN_MODERATION_RESTRICTED", "План временно недоступен")
+    await safety.require_interaction(
+        session, actor.user_id, entry.responder_id, allow_restricted=target == "rejected"
+    )
     if entry.version != payload.expected_version:
         raise AppError(409, "RESPONSE_VERSION_CONFLICT", "Отклик изменился — обнови список")
     if plan.publication_status != "published" or plan.starts_at <= plans.now():
         raise AppError(409, "PLAN_NOT_AVAILABLE", "Этот план уже закрыт или встреча началась")
     if plan.moderation_status not in plans.VISIBLE_MODERATION:
         raise AppError(409, "PLAN_NOT_AVAILABLE", "Этот план недоступен для знакомства")
-    await candidates.public_profile(session, actor.user_id, "")
     if target == "accepted":
+        await candidates.public_profile(session, actor.user_id, "")
         await candidates.public_profile(session, entry.responder_id, "")
         if entry.agreed_plan_version != plan.version:
             raise AppError(
@@ -365,7 +386,7 @@ async def decide(session, actor, response_id, payload):
 
 
 async def list_responses(session, actor, *, incoming, plan_id=None, cursor=None, limit=20):
-    await plans.require_active(session, actor)
+    await plans.require_active(session, actor, allow_blocked=True)
     if plan_id is not None:
         plan = await session.get(Plan, plan_id)
         if not plan or plan.author_id != actor.user_id:
@@ -397,6 +418,7 @@ async def list_responses(session, actor, *, incoming, plan_id=None, cursor=None,
 
 async def match_dto(session, actor, entry):
     from poidem.services import archive, chat
+    from poidem.services.restrictions import blocked
 
     plan = await session.get(Plan, entry.plan_id)
     category = await session.get(Category, plan.category_code)
@@ -409,7 +431,13 @@ async def match_dto(session, actor, entry):
         )
         user = await session.get(User, user_id)
         participants.append(
-            ParticipantDTO(role=role, profile=profile, deleted=bool(user and user.erased_at))
+            ParticipantDTO(
+                role=role,
+                profile=profile,
+                deleted=bool(user and user.erased_at),
+                restricted=bool(user and user.account_status == "blocked")
+                or await blocked(session, user_id),
+            )
         )
     return MatchDTO(
         id=entry.id,
@@ -432,7 +460,7 @@ async def match_dto(session, actor, entry):
 
 
 async def list_matches(session, actor, *, cursor=None, limit=20):
-    await plans.require_active(session, actor)
+    await plans.require_active(session, actor, allow_blocked=True)
     query = select(Match).where(
         or_(Match.author_id == actor.user_id, Match.responder_id == actor.user_id)
     )

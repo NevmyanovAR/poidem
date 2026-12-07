@@ -97,6 +97,30 @@ async def export(period: AnalyticsPeriod, actor: WriteActor, session: Session, r
     }
 
 
+@router.get("/admin/moderation/queue")
+async def moderation_queue(
+    actor: Authenticated,
+    session: Session,
+    request: Request,
+    kind: str = Query("all", max_length=20),
+    state: str = Query("actionable", max_length=20),
+    cursor: str | None = Query(None, max_length=1024),
+    limit: int = Query(20, ge=1, le=50),
+):
+    from poidem.services import moderation_queue as service
+
+    return await service.page(
+        session,
+        actor,
+        request.app.state.settings,
+        request_id(request),
+        kind=kind,
+        state=state,
+        cursor=cursor,
+        limit=limit,
+    )
+
+
 @router.get("/admin/users")
 async def users(
     actor: Authenticated,

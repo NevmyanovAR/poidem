@@ -26,4 +26,24 @@
 .verification-camera { aspect-ratio: 3 / 4; max-height: min(48svh, 520px); }
 .verification-terms-link { display: inline; margin-left: 4px; color: var(--sky); font-size: inherit; }
 .verification-agree { min-height: 44px; }
-.verification-page[data-capturing="true"] { padding-bottom: max(24px, env(safe-area-inset-bottom, 0px)); }
+.verification-page, .verification-page[data-capturing="true"] { padding-bottom: calc(var(--bottom-nav-height, 64px) + 32px + env(safe-area-inset-bottom, 0px)); }
+.verification-page :is(button, input, a) { scroll-margin-block: 24px calc(var(--bottom-nav-height, 64px) + 32px); }
+
+.verification-invitation, .verification-correction, .verification-recovery { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 16px; overflow-wrap: anywhere; }
+.verification-invitation { position: relative; max-width: 480px; margin-top: 20px; background: var(--wine); text-align: left; }
+.photo-field + .verification-invitation { margin-top: 0; }
+.verification-invitation { padding-left: 48px; }
+.verification-invitation > svg { position:absolute; left:16px; top:18px; }
+.verification-invitation > strong { display: block; padding-right: 28px; font-size: 15px; line-height: 1.5; }
+.verification-invitation > p, .verification-correction p, .verification-recovery p { font-size: 12px; line-height: 1.65; margin: 8px 0; }
+.verification-invitation > svg { color: var(--sky); margin-bottom: 6px; }
+.verification-invitation-close { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: transparent; color: var(--sky); }
+.verification-invitation .text-link, .verification-correction .text-link, .verification-recovery .text-link { display: inline-flex; align-items: center; min-height: 44px; white-space: normal; }
+.verification-invitation .verification-correction { padding: 0; border: 0; }
+.verification-correction { background: var(--wine); }
+.verification-correction strong { font-size: 14px; }
+.verification-recovery .field-error { margin: 0; }
+@media (max-width: 760px) {
+  .main-with-create .verification-invitation { margin-right: 64px; }
+  .main-with-create .verification-invitation > strong { font-size: 13px; }
+}

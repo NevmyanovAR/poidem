@@ -1,0 +1,20 @@
+.moderation-notice { display:grid; grid-template-columns:24px minmax(0,1fr) 20px; align-items:center; gap:12px; max-width:1100px; margin:14px auto; padding:16px 18px; border-radius:16px; background:var(--sky); color:var(--wine); text-decoration:none; }
+.moderation-notice span { min-width:0; display:grid; gap:4px; }
+.moderation-notice strong { font:600 15px/1.35 Manrope,sans-serif; }
+.moderation-notice small { font-size:13px; line-height:1.45; }
+.moderation-notice em { font-family:inherit; font-size:13px; font-style:normal; font-weight:700; color:inherit; line-height:1.5; text-decoration:underline; text-underline-offset:3px; }
+.moderation-ui { max-width:760px; margin:0 auto; padding-bottom:28px; overflow-wrap:anywhere; }
+.settings-page.moderation-ui h1 { font:400 clamp(30px,5vw,38px)/1.15 Forum,serif; margin:12px 0 16px; }
+.moderation-ui h2 { font:600 18px/1.4 Manrope,sans-serif; margin:0; }
+.moderation-ui p { margin:8px 0; font-size:14px; line-height:1.6; }
+.moderation-card { border:1px solid rgba(184,228,255,.25); border-radius:18px; padding:20px; margin:14px 0; min-width:0; }
+.moderation-card .button { margin-top:12px; max-width:100%; min-height:48px; white-space:normal; text-align:center; }
+.moderation-status-tag { display:inline-block; font-size:12px; color:#B8E4FF; margin-bottom:8px; }
+.moderation-ui details { border-top:1px solid rgba(184,228,255,.2); padding:14px 0; }
+.moderation-ui summary { cursor:pointer; font-size:14px; line-height:1.5; min-height:28px; }
+.moderation-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; list-style:none; padding:0; margin:14px 0; font-size:12px; }
+.moderation-steps li { border-bottom:2px solid rgba(184,228,255,.25); padding:6px 0; flex:1 1 80px; }
+.moderation-steps li[aria-current=step] { border-color:#B8E4FF; color:#B8E4FF; font-weight:700; }
+.moderation-ui :focus-visible,.moderation-notice:focus-visible { outline:2px solid #B8E4FF; outline-offset:4px; }
+.moderation-notice:focus-visible { outline-color:white; }
+@media(max-width:767px) { .moderation-notice { margin:12px 16px; padding:14px; } .moderation-card { padding:16px; } }

@@ -1,3 +1,6 @@
+import { Link } from 'react-router-dom'
+import { DecisionReason } from './DecisionReason'
+import { useTaskPanel, type TaskPanel } from './taskPanel'
 import { ReasonHint } from '../ReasonHint'
 import { useCallback, useRef, useState } from 'react'
 import { useAppData } from '../../state/context'
@@ -8,7 +11,7 @@ import { Modal } from '../ui'
 import { placeCategories, placeStatuses } from '../../api/places'
 import type { CataloguePlace, PlaceFields } from '../../api/places'
 
-function CataloguePanel() {
+export function CataloguePanel() {
   const { places } = useAppData()
   const [state, setState] = useState('pending'), [q, setQ] = useState(''), [offset, setOffset] = useState(0)
   const [chosen, setChosen] = useState<CataloguePlace | null>(null)
@@ -69,18 +72,31 @@ function CataloguePanel() {
 }
 
 
-export function PlacesPanel() {
+export function PlacesPanel({ task }: { task?: TaskPanel } = {}) {
+  const embedded = !!task
   const { places, notify } = useAppData()
   const [state, setState] = useState('pending'), [offset, setOffset] = useState(0)
-  const load = useCallback(() => places.placeChecks(state, offset), [places, state, offset])
+  const load = useCallback(() => embedded ? Promise.resolve({ items: [], total: 0, next_offset: null }) : places.placeChecks(state, offset), [places, state, offset, embedded])
   const resource = useResource(`${state}:${offset}`, load)
   const [chosen, setChosen] = useState<import('../../api/places').PlaceCheck | null>(null), [reason, setReason] = useState(''), [negative, setNegative] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [checkTrigger, setCheckTrigger] = useState<HTMLElement | null>(null)
+  const checkSelection = useRef(0)
   useAutoRefresh(resource.refresh, !chosen && !busy)
+  async function openCheck(id: string) {
+    const turn = ++checkSelection.current
+    setBusy(true); setChosen(null); setError(''); setReason(''); setNegative(false)
+    try {
+      const page = await places.placeChecks('', 0, id)
+      if (!page.items[0]) throw new Error('План недоступен для проверки места')
+      if (turn === checkSelection.current) setChosen(page.items[0])
+    } catch (reason) { if (turn === checkSelection.current) setError(reason instanceof Error ? reason.message : 'Не удалось загрузить место') }
+    finally { if (turn === checkSelection.current) setBusy(false) }
+  }
+  useTaskPanel(task, openCheck, busy && !!chosen)
   async function submit(decision: 'confirmed' | 'unconfirmed') {
     if (!chosen || !decision || busy) return
     setBusy(true); setError('')
-    try { await places.decidePlaceCheck(chosen, decision, decision === 'confirmed' ? '' : reason, decision === 'confirmed'); setChosen(null); setNegative(false); resource.refresh(); notify(decision === 'confirmed' ? 'Место подтверждено' : 'Результат проверки сохранён') }
+    try { const result = await places.decidePlaceCheck(chosen, decision, decision === 'confirmed' ? '' : reason, decision === 'confirmed'); setChosen(task ? result : null); setNegative(false); resource.refresh(); task?.onResolved(); notify(decision === 'confirmed' ? 'Место подтверждено' : 'Результат проверки сохранён') }
     catch (e) { setError(e instanceof Error ? e.message : 'Не удалось сохранить решение') }
     finally { setBusy(false) }
   }
@@ -91,7 +107,8 @@ export function PlacesPanel() {
     {resource.data?.items.map(value => <article className="admin-panel place-review-card" key={value.id}><h3>{value.name ?? value.legacy_place}</h3>{value.address && <p className="place-review-address">{value.address}</p>}<p className="small-note">{value.plan_title} · {value.author_name}</p><div className="place-review-row-actions"><span className="small-note">{labels[value.status]}</span><button className="button button-outline" type="button" onClick={event => { setCheckTrigger(event.currentTarget); setChosen(value); setReason(''); setNegative(false); setError('') }}>Проверить сведения</button></div></article>)}
     {resource.data && !resource.data.items.length && <p>Нет мест с этим статусом</p>}
     <div className="plan-actions">{offset > 0 && <button type="button" className="text-link" onClick={() => setOffset(Math.max(0, offset-20))}>Назад</button>}{resource.data?.next_offset != null && <button type="button" className="text-link" onClick={() => setOffset(resource.data!.next_offset!)}>Далее</button>}</div>
-    {chosen && <DetailDrawer title="Проверка места" status={labels[chosen.status]} selectionKey={chosen.id} returnFocus={checkTrigger} closeLabel="Закрыть проверку" busy={busy} onClose={() => { setChosen(null); setError('') }} actions={<>{negative && <ReasonHint value={reason} />}{chosen.status !== 'confirmed' && <button type="button" className="button button-primary" disabled={busy} onClick={() => void submit('confirmed')}>Подтвердить место</button>}<button type="button" className="button button-outline" disabled={busy || negative && reason.trim().length < 3} onClick={() => { if (negative) void submit('unconfirmed'); else setNegative(true) }}>{chosen.status === 'confirmed' ? 'Снять подтверждение' : 'Не удалось подтвердить'}</button></>}>{error && <p className="field-error" role="alert">{error}</p>}<h3>{chosen.name ?? chosen.legacy_place}</h3>{chosen.address && <p className="place-review-address">{chosen.address}</p>}<p>План «{chosen.plan_title}»</p><p>Автор: {chosen.author_name}</p><p className="small-note">Нажатие «Подтвердить место» фиксирует, что ты самостоятельно сверил название и адрес</p>{negative && <label className="field">Причина, почему место не подтверждено<textarea autoFocus value={reason} disabled={busy} maxLength={500} onChange={e => setReason(e.target.value)} /></label>}</DetailDrawer>}
+    {task && !chosen && <DetailDrawer title="Проверка места" selectionKey={task.id} onClose={task.onClose} actions={task.nextAction}>{error ? <><p className="field-error" role="alert">{error}</p><button className="text-link" onClick={() => void openCheck(task.id)}>Повторить загрузку</button></> : <p role="status">Загружаем место…</p>}</DetailDrawer>}
+    {chosen && <DetailDrawer title="Проверка места" status={labels[chosen.status]} selectionKey={chosen.id} returnFocus={checkTrigger} closeLabel="Закрыть проверку" busy={busy} onClose={() => { task?.onClose(); setChosen(null); setError('') }} actions={<>{task?.nextAction}{!task?.completed && <>{negative && <ReasonHint value={reason} />}{chosen.status !== 'confirmed' && <button type="button" className="button button-primary" disabled={busy} onClick={() => void submit('confirmed')}>Подтвердить место</button>}<button type="button" className="button button-outline" disabled={busy || negative && reason.trim().length < 3} onClick={() => { if (negative) void submit('unconfirmed'); else setNegative(true) }}>{chosen.status === 'confirmed' ? 'Снять подтверждение' : 'Не удалось подтвердить'}</button></>}</>}>{error && <p className="field-error" role="alert">{error}</p>}<h3>{chosen.name ?? chosen.legacy_place}</h3>{chosen.address && <p className="place-review-address">{chosen.address}</p>}<p>План «{chosen.plan_title}»</p><p>Автор: {chosen.author_name}</p>{chosen.author_id && <Link className="text-link" to={`/admin?section=moderation&participant=${chosen.author_id}&plan_context=${chosen.plan_id}`}>Решения по участнику</Link>}<p className="small-note">Нажатие «Подтвердить место» фиксирует, что ты самостоятельно сверил название и адрес</p>{negative && <DecisionReason kind="place" disabled={busy} onChange={setReason} />}{negative && <label className="field">Причина, почему место не подтверждено<textarea autoFocus value={reason} disabled={busy} maxLength={500} onChange={e => setReason(e.target.value)} /></label>}</DetailDrawer>}
     <details><summary>Сохранённый каталог</summary><p className="small-note">Прежние сведения сохранены. Каталог и его одобрения не обязательны для новых планов и не подтверждают адрес автоматически</p><CataloguePanel /></details>
   </section>
 }

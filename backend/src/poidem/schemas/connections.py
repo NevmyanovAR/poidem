@@ -55,6 +55,8 @@ class ResponseHistoryDTO(BaseModel):
 
 
 class ResponseDTO(BaseModel):
+    interaction_restricted: bool = False
+    participant_unavailable: bool = False
     id: uuid.UUID
     plan_id: uuid.UUID
     plan: PlanDTO | None
@@ -94,6 +96,7 @@ class ParticipantDTO(BaseModel):
     role: Literal["author", "responder"]
     profile: PublicProfileDTO | None
     deleted: bool = False
+    restricted: bool = False
 
 
 class MatchDTO(BaseModel):

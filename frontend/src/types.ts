@@ -77,6 +77,7 @@ export interface PublicProfile {
   experience?: import('./api/feedback').Experience
 }
 export interface PlanResponse {
+  interactionRestricted?: boolean; participantUnavailable?: boolean
   id: string; planId: string; plan: PublishedPlan | null
   status: 'waiting' | 'accepted' | 'rejected' | 'closed'
   displayStatus: 'waiting' | 'accepted' | 'rejected' | 'closed' | 'expired' | 'cancelled' | 'unavailable' | 'withdrawn' | 'participant_erased'
@@ -91,7 +92,7 @@ export interface ResponsePage { items: PlanResponse[]; nextCursor: string | null
 export interface PairMatch {
   id: string; planId: string; title: string; image: string; startsAt: string
   timeZone: string; place: string; placeCheckStatus?: Plan['placeCheckStatus']; createdAt: string
-  participants: { role: 'author' | 'responder'; profile: PublicProfile | null; deleted?: boolean }[]
+  participants: { role: 'author' | 'responder'; profile: PublicProfile | null; deleted?: boolean; restricted?: boolean }[]
   unreadCount: number; archived: boolean; meetingCancelled: boolean
   viewerRole: 'author' | 'responder'
 }

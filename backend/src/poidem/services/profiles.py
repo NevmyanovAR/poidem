@@ -53,7 +53,7 @@ async def get_profile(session, user_id: uuid.UUID) -> OwnProfileDTO | None:
 
 
 async def save_profile(session, actor, payload: ProfileWrite) -> tuple[OwnProfileDTO, list[str]]:
-    await lock_actor(session, actor)
+    await lock_actor(session, actor, active=False)
     profile = await session.get(Profile, actor.user_id)
     if (profile.version if profile else 0) != payload.expected_version:
         raise AppError(409, "VERSION_CONFLICT", "Анкета уже изменилась. Обнови страницу")

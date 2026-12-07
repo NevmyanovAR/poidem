@@ -14,6 +14,10 @@ def not_found() -> AppError:
 
 
 async def public_profile(session, user_id, photo_url: str) -> tuple[PublicProfileDTO, Photo]:
+    from poidem.services.restrictions import blocked
+
+    if await blocked(session, user_id):
+        raise not_found()
     row = (
         await session.execute(
             select(Profile, Photo)

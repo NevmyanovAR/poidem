@@ -59,12 +59,23 @@ async def require_session(
 
 
 async def require_write(
-    request: Request, actor: Annotated[Principal, Depends(require_session)]
+    request: Request,
+    actor: Annotated[Principal, Depends(require_session)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> Principal:
     require_origin(request)
     csrf = request.headers.get("x-csrf-token", "")
     if len(csrf) > 128 or not hmac.compare_digest(csrf.encode(), actor.csrf_token.encode()):
         raise AppError(403, "CSRF_INVALID", "Не удалось проверить запрос. Обнови страницу")
+    from poidem.services.restrictions import access_lock
+
+    path = request.url.path
+    exclusive = (
+        path.startswith("/api/v1/admin/moderation/")
+        or (path.startswith("/api/v1/admin/photo-verifications/") and path.endswith("/decision"))
+        or (path.startswith("/api/v1/admin/reports/") and path.endswith("/decision"))
+    )
+    await access_lock(session, exclusive=exclusive)
     return actor
 
 

@@ -53,8 +53,22 @@ export function Modal({ title, children, onClose, closeLabel = 'Понятно',
   const titleId = useId()
   useEffect(() => {
     const dialog = ref.current, previous = returnFocus?.current ?? document.activeElement
+    const parent = previous instanceof Element ? previous.closest<HTMLDialogElement>('dialog[open]') : null
     dialog?.showModal()
-    return () => { dialog?.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true }) }
+    return () => {
+      dialog?.close()
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+      else if (parent?.isConnected && parent.open && !parent.contains(document.activeElement)) {
+        // A successful decision can remove its trigger. Keep keyboard focus in
+        // the surviving parent panel rather than the inert page behind it.
+        const activeDialog = document.activeElement?.closest('dialog[open]')
+        if (!activeDialog) {
+          const label = document.getElementById(parent.getAttribute('aria-labelledby')?.split(/\s+/)[0] ?? '')
+          const target = label && parent.contains(label) ? label : parent
+          target.focus({ preventScroll: true })
+        }
+      }
+    }
   }, [returnFocus])
   return <dialog ref={ref} className={`modal ${className}`} onCancel={event => { event.preventDefault(); onClose() }} onClick={e => { if (e.target === e.currentTarget) onClose() }} aria-labelledby={titleId}><div className="modal-content">{decoration && <Sparkles className="sky" size={30} />}<h2 id={titleId}>{title}</h2>{children}<button type="button" className="button button-primary" onClick={onClose}>{closeLabel}</button></div></dialog>
 }

@@ -10,6 +10,7 @@ from poidem.api.errors import AppError
 from poidem.db.models import (
     AdminAuditLog,
     ChatMessage,
+    Interest,
     Match,
     ModerationCase,
     ModerationDecision,
@@ -18,6 +19,7 @@ from poidem.db.models import (
     Plan,
     PlanResponse,
     Profile,
+    ProfileInterest,
     Report,
     User,
     UserRestriction,
@@ -74,7 +76,11 @@ async def lock_pair(session, first, second):
     )
 
 
-async def require_interaction(session, first, second):
+async def require_interaction(session, first, second, *, allow_restricted=False):
+    from poidem.services.restrictions import require_social
+
+    if not allow_restricted:
+        await require_social(session, first, second)
     await lock_pair(session, first, second)
     if await blocked(session, first, second):
         raise AppError(403, "INTERACTION_UNAVAILABLE", "Взаимодействие недоступно")
@@ -444,10 +450,29 @@ async def admin_reports(
 
 
 async def admin_detail(session, actor, identity):
-    await require_admin(session, actor)
+    reviewer = await require_admin(session, actor)
     entry = await session.get(Report, identity)
     if not entry:
         raise missing()
+    current = await report_current(session, entry)
+    case = await session.get(ModerationCase, entry.case_id) if entry.case_id else None
+    current_plan = await session.get(Plan, entry.plan_id) if entry.plan_id else None
+    target = await session.get(User, current_plan.author_id) if current_plan else None
+    target_permitted = bool(
+        target
+        and not target.erased_at
+        and target.id != actor.user_id
+        and (target.role_code == "user" or reviewer.role_code == "owner")
+    )
+    can_hide = bool(
+        entry.target_type == "plan"
+        and entry.state == "pending"
+        and case
+        and current_plan
+        and current_plan.version == case.object_version
+        and current_plan.publication_status in ("published", "closed")
+        and target_permitted
+    )
     decisions = (
         (
             await session.execute(
@@ -464,7 +489,18 @@ async def admin_detail(session, actor, identity):
         **report_dto(entry),
         "comment": entry.comment,
         "evidence": entry.evidence,
-        "can_hide_plan": entry.target_type == "plan" and entry.state == "pending",
+        "can_hide_plan": can_hide,
+        "action_unavailable_reason": (
+            "Свой план должен рассмотреть другой сотрудник"
+            if target and target.id == actor.user_id
+            else "Решения в отношении сотрудников доступны только владельцу"
+            if target and target.role_code != "user" and reviewer.role_code != "owner"
+            else "Скрытие недоступно: план изменился, снят с публикации "
+            "или нет сохранённого контекста"
+        )
+        if entry.target_type == "plan" and entry.state == "pending" and not can_hide
+        else None,
+        "current": current,
         "meeting_review": await report_meeting_review(session, entry),
         "decisions": [
             {
@@ -520,18 +556,119 @@ async def report_meeting_review(session, entry):
     }
 
 
+async def report_subject(session, entry):
+    plan = await session.get(Plan, entry.plan_id) if entry.plan_id else None
+    context = entry.evidence.get("meeting_context")
+    if not plan and isinstance(context, dict):
+        try:
+            match = await session.get(Match, uuid.UUID(str(context.get("match_id"))))
+        except ValueError:
+            match = None
+        if match and {entry.reporter_id, entry.reported_user_id} == {
+            match.author_id,
+            match.responder_id,
+        }:
+            plan = await session.get(Plan, match.plan_id)
+    identity = entry.reported_user_id or (plan.author_id if plan else None)
+    user = await session.get(User, identity) if identity else None
+    if not user or user.erased_at or user.account_status not in ("active", "blocked"):
+        return None, None, plan
+    profile = await session.get(Profile, user.id)
+    return user, profile, plan
+
+
+async def report_current(session, entry):
+    user, profile, plan = await report_subject(session, entry)
+    # Context-only projection, never a free user/photo directory or a retained card.
+    subject = None
+    if user and profile:
+        photo = await session.get(Photo, profile.photo_id)
+        available = bool(photo and photo.owner_id == user.id and photo.processing_status == "ready")
+        interests = (
+            await session.scalars(
+                select(Interest.title)
+                .join(ProfileInterest, ProfileInterest.interest_code == Interest.code)
+                .where(ProfileInterest.user_id == user.id)
+                .order_by(ProfileInterest.position)
+            )
+        ).all()
+        subject = {
+            "user_id": str(user.id),
+            "name": profile.name,
+            "age": profile.age,
+            "bio": profile.bio,
+            "interests": list(interests),
+            "version": profile.version,
+            "photo_url": f"/api/v1/admin/reports/{entry.id}/current-photo/{photo.id}"
+            if available
+            else None,
+        }
+    return {
+        "subject": subject,
+        "subject_unavailable": subject is None,
+        "plan": {
+            "id": str(plan.id),
+            "title": plan.title,
+            "description": plan.description,
+            "place": plan.place,
+            "starts_at": plan.starts_at,
+            "version": plan.version,
+            "publication_status": plan.publication_status,
+            "moderation_status": plan.moderation_status,
+        }
+        if plan and user
+        else None,
+    }
+
+
+async def admin_current_photo(session, actor, identity, photo_id):
+    await require_admin(session, actor)
+    entry = await session.get(Report, identity)
+    if not entry:
+        raise missing()
+    user, profile, _ = await report_subject(session, entry)
+    photo = await session.get(Photo, photo_id)
+    if (
+        not user
+        or not profile
+        or profile.photo_id != photo_id
+        or not photo
+        or photo.owner_id != user.id
+        or photo.processing_status != "ready"
+    ):
+        raise missing()
+    return photo
+
+
+async def audit_read(session, actor, identity, action):
+    session.add(
+        AdminAuditLog(
+            actor_id=actor.user_id,
+            action=action,
+            target_ref=f"report:{identity}",
+            reason_code="D80-moderation-context",
+            request_id=uuid.uuid4(),
+        )
+    )
+    await session.commit()
+
+
 async def admin_photo(session, actor, identity):
     await require_admin(session, actor)
     entry = await session.get(Report, identity)
     if not entry or entry.target_type != "profile" or not entry.evidence.get("photo_id"):
         raise missing()
     photo = await session.get(Photo, uuid.UUID(entry.evidence["photo_id"]))
-    if not photo or photo.owner_id != entry.reported_user_id:
+    user, _, _ = await report_subject(session, entry)
+    if not user or not photo or photo.owner_id != user.id or photo.processing_status != "ready":
         raise missing()
     return photo
 
 
 async def decide_report(session, actor, identity, payload, request_id):
+    from poidem.services import admin_permissions, moderation_actions
+
+    await admin_permissions.team_lock(session)
     await require_admin(session, actor, write=True)
     entry = await session.scalar(select(Report).where(Report.id == identity).with_for_update())
     if not entry:
@@ -566,6 +703,8 @@ async def decide_report(session, actor, identity, payload, request_id):
         if entry.target_type != "plan" or not entry.plan_id:
             raise AppError(422, "MODERATION_ACTION_INVALID", "По этой жалобе нельзя скрыть план")
         plan = await session.scalar(select(Plan).where(Plan.id == entry.plan_id).with_for_update())
+        target = await moderation_actions.target_user(session, plan.author_id)
+        await moderation_actions.authorize(session, actor, target, "hide_plan")
         if plan.version != case.object_version:
             raise AppError(
                 409,

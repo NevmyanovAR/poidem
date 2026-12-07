@@ -62,9 +62,11 @@ async def erasure_prior(session, actor, day):
     return entry.used if entry else 0
 
 
-async def require_active(session, actor, *, profile=False):
+async def require_active(session, actor, *, profile=False, allow_blocked=False):
     user = await session.get(User, actor.user_id)
-    if not user or user.account_status != "active":
+    if not user or user.account_status not in (
+        ("active", "blocked") if allow_blocked else ("active",)
+    ):
         raise AppError(403, "ACCOUNT_BLOCKED", "Действия аккаунта ограничены")
     if profile:
         entry = await session.get(Profile, actor.user_id)
@@ -95,6 +97,7 @@ async def validate_fields(session, fields: PlanFields) -> None:
 
 def public_conditions(actor, at):
     from poidem.services.archive import archived
+    from poidem.services.restrictions import blocked_expression, hidden_plan
     from poidem.services.safety import hidden_author_expression
 
     return (
@@ -103,6 +106,8 @@ def public_conditions(actor, at):
         Plan.starts_at > at,
         Plan.author_id != actor.user_id,
         ~hidden_author_expression(actor.user_id, Plan.author_id),
+        ~blocked_expression(Plan.author_id, at),
+        ~hidden_plan(Plan.id, at),
         User.account_status == "active",
         Profile.moderation_status.in_(VISIBLE_MODERATION),
         Category.enabled.is_(True),
@@ -221,6 +226,13 @@ async def action_permissions(session, actor, entries):
         result[entry.id] = ["edit"] + (["cancel"] if entry.starts_at > now() else [])
         if entry.publication_status == "draft" and entry.starts_at > now():
             result[entry.id].append("publish")
+    from poidem.services.restrictions import blocked
+
+    if await blocked(session, actor.user_id):
+        result = {
+            key: [action for action in value if action != "publish"]
+            for key, value in result.items()
+        }
     return result
 
 
@@ -265,7 +277,7 @@ def decode_cursor(cursor: str) -> tuple:
 async def list_plans(
     session, actor, *, own=False, category=None, cursor=None, limit=20
 ) -> PlanPage:
-    await require_active(session, actor)
+    await require_active(session, actor, allow_blocked=own)
     query = joined_plans()
     sort_column = Plan.created_at if own else Plan.starts_at
     query = (
@@ -439,6 +451,16 @@ async def update(session, actor, plan_id, payload, places) -> PlanDTO:
 
 
 async def command(session, actor, plan_id, payload, action: str, places) -> PlanDTO:
+    if action == "publish":
+        from poidem.services.restrictions import hidden_plan, require_social
+
+        await require_social(session, actor.user_id)
+        if await session.scalar(select(hidden_plan(plan_id))):
+            raise AppError(
+                403,
+                "PLAN_MODERATION_RESTRICTED",
+                "План скрыт модератором. Решение доступно в настройках",
+            )
     if action == "cancel":
         from poidem.services.meetings import cancel_plan
 

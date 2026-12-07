@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -26,6 +27,7 @@ class ModerationCase(IdentityMixin, CreatedMixin, Base):
             name="exactly_one_target",
         ),
         CheckConstraint("object_version > 0", name="version_positive"),
+        CheckConstraint("version > 0", name="case_version_positive"),
         Index("ix_moderation_cases_state_created", "state", "created_at"),
     )
     target_user_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -42,6 +44,8 @@ class ModerationCase(IdentityMixin, CreatedMixin, Base):
     )
     object_version: Mapped[int]
     workflow_version: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(Text, server_default="report")
+    version: Mapped[int] = mapped_column(server_default="1")
     state: Mapped[str] = mapped_column(
         state_type("case_state", "pending", "approved", "rejected", "blocked"),
         server_default="pending",
@@ -50,7 +54,10 @@ class ModerationCase(IdentityMixin, CreatedMixin, Base):
 
 class ModerationDecision(IdentityMixin, Base):
     __tablename__ = "moderation_decisions"
-    __table_args__ = (CheckConstraint("object_version > 0", name="version_positive"),)
+    __table_args__ = (
+        CheckConstraint("object_version > 0", name="version_positive"),
+        UniqueConstraint("actor_id", "command_id", name="uq_moderation_decision_command"),
+    )
     case_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("moderation_cases.id", ondelete="RESTRICT"), index=True
     )
@@ -60,6 +67,9 @@ class ModerationDecision(IdentityMixin, Base):
     step_key: Mapped[str] = mapped_column(Text)
     action: Mapped[str] = mapped_column(Text)
     reason: Mapped[str] = mapped_column(Text)
+    internal_note: Mapped[str | None] = mapped_column(Text)
+    command_id: Mapped[uuid.UUID | None]
+    request_fingerprint: Mapped[str | None] = mapped_column(Text)
     object_version: Mapped[int]
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -100,6 +110,14 @@ class UserRestriction(IdentityMixin, Base):
         CheckConstraint("(lifted_at IS NULL) = (lifted_by IS NULL)", name="lift_pair"),
         CheckConstraint("lifted_at IS NULL OR lifted_at >= imposed_at", name="lift_after_impose"),
         CheckConstraint("kind IN ('administrative','personal')", name="kind_valid"),
+        CheckConstraint(
+            "action_code IS NULL OR (kind='administrative' AND case_id IS NOT NULL AND "
+            "action_code IN ('warning','require_profile','require_photo','temporary_block',"
+            "'permanent_block','hide_plan','legacy_lift','legacy_review'))",
+            name="action_valid",
+        ),
+        CheckConstraint("expires_at IS NULL OR expires_at > imposed_at", name="expiry_valid"),
+        CheckConstraint("version > 0", name="version_positive"),
         CheckConstraint("kind <> 'personal' OR user_id <> imposed_by", name="personal_not_self"),
         Index(
             "uq_personal_block_active",
@@ -107,6 +125,12 @@ class UserRestriction(IdentityMixin, Base):
             "user_id",
             unique=True,
             postgresql_where=text("kind = 'personal' AND lifted_at IS NULL"),
+        ),
+        Index(
+            "ix_user_restrictions_active_admin",
+            "user_id",
+            "expires_at",
+            postgresql_where=text("kind='administrative' AND lifted_at IS NULL"),
         ),
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -118,3 +142,12 @@ class UserRestriction(IdentityMixin, Base):
     imposed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     lifted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     lifted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    case_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("moderation_cases.id"), index=True)
+    action_code: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(server_default="1")
+    baseline_profile_version: Mapped[int | None]
+    baseline_photo_id: Mapped[uuid.UUID | None]
+    baseline_photo_revision: Mapped[int | None]
+    submitted_profile_version: Mapped[int | None]
+    review_requested: Mapped[bool] = mapped_column(Boolean, server_default="false")

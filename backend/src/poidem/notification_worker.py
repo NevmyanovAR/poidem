@@ -94,6 +94,50 @@ async def payload(session, entry, binding, settings, diagnostic=None):
             diagnostic["reason"] = code
         return None
 
+    from poidem.services import restrictions
+
+    participants = ()
+    if entry.kind.startswith("response_"):
+        related = await session.get(PlanResponse, uuid.UUID(entry.entity_ref["response_id"]))
+        if related:
+            participants = (related.responder_id, related.plan_author_id)
+    elif entry.kind in ("chat_message", "pre_meeting_reminder"):
+        related = await session.get(Match, uuid.UUID(entry.entity_ref["match_id"]))
+        if related:
+            participants = (related.author_id, related.responder_id)
+    if any([await restrictions.blocked(session, identity) for identity in participants]):
+        return skip("recipient_unavailable")
+
+    if entry.kind == "own_moderation_decision":
+        from poidem.bot_ui import short_text, text_message
+        from poidem.db.models import ModerationCase, ModerationDecision, UserRestriction
+
+        case = await session.get(ModerationCase, uuid.UUID(entry.entity_ref["case_id"]))
+        row = (
+            await session.scalar(select(UserRestriction).where(UserRestriction.case_id == case.id))
+            if case
+            else None
+        )
+        if (
+            not row
+            or row.user_id != entry.recipient_id
+            or case.version != entry.entity_ref.get("version")
+            or row.expires_at
+            and row.expires_at <= plans.now()
+        ):
+            return skip("event_obsolete")
+        decision = await session.scalar(
+            select(ModerationDecision).where(
+                ModerationDecision.case_id == case.id,
+                ModerationDecision.object_version == case.version,
+            )
+        )
+        if not decision:
+            return skip("event_obsolete")
+        return text_message("Решение по аккаунту", short_text(decision.reason)), open_app(
+            settings, "settings/moderation", "Посмотреть решение"
+        )
+
     if entry.kind in ("moderation_daily", "moderation_urgent", "backup_failure"):
         from poidem.services.moderation_notifications import delivery
 
@@ -348,7 +392,20 @@ class NotificationWorker:
             binding = await session.scalar(
                 select(BotBinding).where(BotBinding.user_id == entry.recipient_id)
             )
-            if not user or user.account_status != "active":
+            if (
+                not user
+                or user.erased_at
+                or user.account_status != "active"
+                and entry.kind != "own_moderation_decision"
+            ):
+                return None, "recipient_unavailable", None
+            from poidem.services import restrictions
+
+            if entry.kind not in (
+                "own_moderation_decision",
+                "photo_verification_approved",
+                "photo_verification_rejected",
+            ) and await restrictions.blocked(session, entry.recipient_id):
                 return None, "recipient_unavailable", None
             if not binding or binding.access_state != "allowed":
                 return None, "bot_not_allowed", None
@@ -391,6 +448,13 @@ class NotificationWorker:
             )
 
     async def run_once(self):
+        from poidem.services.restrictions import access_lock
+
+        async with self.database.sessions() as guard:
+            await access_lock(guard)
+            return await self._run_once()
+
+    async def _run_once(self):
         if self.pause_until and self.pause_until > plans.now():
             return False
         lease = await claim(self.database, self.settings)

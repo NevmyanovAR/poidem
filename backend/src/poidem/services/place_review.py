@@ -13,6 +13,7 @@ def dto(plan, name):
         "plan_id": plan.id,
         "plan_title": plan.title,
         "author_name": name,
+        "author_id": str(plan.author_id),
         "name": plan.place_name,
         "address": plan.place_address,
         "legacy_place": plan.place,
@@ -25,7 +26,7 @@ def dto(plan, name):
     }
 
 
-async def listing(session, actor, state, offset, limit, request_id):
+async def listing(session, actor, state, offset, limit, request_id, identity=None):
     await admin_permissions.require(session, actor, "moderation")
     query = (
         select(Plan, Profile.name)
@@ -34,6 +35,8 @@ async def listing(session, actor, state, offset, limit, request_id):
     )
     if state:
         query = query.where(Plan.place_check_status == state)
+    if identity:
+        query = query.where(Plan.id == identity)
     total = await session.scalar(select(func.count()).select_from(query.subquery()))
     rows = (
         await session.execute(

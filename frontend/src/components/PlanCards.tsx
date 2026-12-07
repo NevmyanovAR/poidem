@@ -49,6 +49,7 @@ function PendingResponseCard({ response, onChange }: { response: PlanResponse; o
   const [withdrawing, setWithdrawing] = useState(false), [withdrawingBusy, setWithdrawingBusy] = useState(false), [withdrawError, setWithdrawError] = useState('')
   return <CardFrame photo={!incoming ? profile?.photo ?? response.plan?.image : undefined} portrait={incoming ? <ProfilePhoto key={profile?.photo ?? 'missing'} src={profile?.photo ?? ''} name={profile?.name ?? 'кандидата'} /> : undefined} alt={profile?.name ?? 'Иллюстрация плана'} kind={incoming ? 'incoming' : 'outgoing'}>
     <div className="record-heading"><span className="plan-status">{incoming ? 'Полученный отклик' : 'Ожидает ответа'}</span>{!incoming && <RecordMenu label="Действия с откликом"><button onClick={() => { setWithdrawing(true); setWithdrawError('') }}>Отозвать отклик</button></RecordMenu>}<h2>{response.plan?.title ?? response.historyContext?.planTitle ?? 'План недоступен'}</h2></div>
+    {response.interactionRestricted && <p className="small-note" role="status">Участник временно недоступен</p>}
     {profile && <div className="record-person-row"><p className="record-person">{profile.name}, {profile.age}</p><SafetyMenu label="Действия с анкетой" personName={profile.name} context={{ target_type: 'profile', context_type: 'response', context_id: response.id }} allowBlock onBlocked={onChange} /></div>}
     {incoming && profile && <ReputationBadges photoVerified={profile.photoVerified} experience={profile.experience} />}
     {response.plan && <MeetingMeta value={response.plan} />}

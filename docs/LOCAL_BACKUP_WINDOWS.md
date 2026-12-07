@@ -178,7 +178,7 @@ BatchMode=yes, IdentitiesOnly=yes, без запроса пароля/автом
 Из корня checkout:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\download-poidem-backup.ps1 -Server deploy@212.69.85.148 -IdentityFile "$env:USERPROFILE\.ssh\ВАШ_СУЩЕСТВУЮЩИЙ_КЛЮЧ" -Destination "$env:USERPROFILE\PoidemBackups"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\download-poidem-backup.ps1 -Server deploy@31.76.103.130 -IdentityFile "$env:USERPROFILE\.ssh\poidem_deploy" -Destination "$env:USERPROFILE\PoidemBackups"
 ```
 
 Не выполнялось против этого IP в рамках разработки. Не указывать private key
@@ -205,7 +205,7 @@ WorkingDirectory соответствовать RemoteDirectory.
 Создать новую копию тем же настроенным механизмом и скачать её:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\download-poidem-backup.ps1 -Server deploy@212.69.85.148 -IdentityFile "$env:USERPROFILE\.ssh\ВАШ_СУЩЕСТВУЮЩИЙ_КЛЮЧ" -Destination "$env:USERPROFILE\PoidemBackups" -CreateNew
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\download-poidem-backup.ps1 -Server deploy@31.76.103.130 -IdentityFile "$env:USERPROFILE\.ssh\poidem_deploy" -Destination "$env:USERPROFILE\PoidemBackups" -CreateNew
 ```
 
 Без -CreateNew скачивается последняя завершённая полная копия. С -CreateNew
