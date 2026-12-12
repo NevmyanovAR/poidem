@@ -18,7 +18,7 @@ POLICY = "positive-impressions-v1"
 OPTIONS = ("pleasant", "interesting", "comfortable")
 
 
-async def count_partners(session, subject):
+def partner_count_query(subject):
     a = FeedbackAnswer.__table__.alias("positive_author")
     b = FeedbackAnswer.__table__.alias("positive_responder")
     giver = case(
@@ -27,7 +27,7 @@ async def count_partners(session, subject):
     recipient = case(
         (PositiveImpression.participant_side == "author", Match.responder_id), else_=Match.author_id
     )
-    query = (
+    return (
         select(func.count(distinct(giver)))
         .select_from(PositiveImpression)
         .join(Survey, Survey.id == PositiveImpression.survey_id)
@@ -52,7 +52,6 @@ async def count_partners(session, subject):
             ),
         )
     )
-    return await session.scalar(query)
 
 
 async def context(session, actor, identity, locked=False):

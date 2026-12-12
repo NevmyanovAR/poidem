@@ -8,6 +8,7 @@ from PIL import Image
 from test_accounts import clients as clients
 from test_accounts import login, upload
 
+from poidem.services.media import prepare_photo
 from poidem.settings import Settings
 
 LIMIT = 10 * 1024 * 1024
@@ -27,6 +28,32 @@ def ten_mib_png():
 
 def test_default_photo_limit_is_ten_mib():
     assert Settings.model_fields["photo_max_bytes"].default == LIMIT
+
+
+@pytest.mark.parametrize(
+    ("mode", "format_name", "color", "expected"),
+    [
+        ("RGB", "JPEG", (48, 80, 120), (48, 80, 120)),
+        ("RGBA", "PNG", (48, 80, 120, 0), (255, 255, 255)),
+    ],
+)
+def test_prepared_photo_keeps_orientation_and_drops_source_metadata(
+    mode, format_name, color, expected
+):
+    source = Image.new(mode, (16, 32), color)
+    exif = Image.Exif()
+    exif[274] = 6
+    exif[270] = "synthetic description"
+    stream = io.BytesIO()
+    source.save(stream, format_name, exif=exif, icc_profile=b"synthetic profile")
+    prepared = prepare_photo(
+        stream.getvalue(), f"image/{format_name.lower()}", Settings.model_construct()
+    )
+    with Image.open(io.BytesIO(prepared.content)) as result:
+        assert result.size == (32, 16)
+        assert not result.getexif()
+        assert "icc_profile" not in result.info
+        assert all(abs(a - b) <= 2 for a, b in zip(result.getpixel((8, 8)), expected, strict=True))
 
 
 @pytest.mark.database

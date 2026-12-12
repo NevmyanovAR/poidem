@@ -1,9 +1,9 @@
 """Текстовый чат участников мэтча. Порядок и повторы контролирует PostgreSQL."""
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, select
 
 from poidem.api.errors import AppError
-from poidem.db.models import ChatMessage, ChatReadState, ChatThread, Plan, User
+from poidem.db.models import ChatMessage, ChatReadState, ChatThread, Match, Plan, User
 from poidem.schemas.chat import ChatDTO, MessageDTO, MessagePage
 from poidem.security.session import lock_actor
 from poidem.services import archive, connections, notifications, plans, safety
@@ -14,26 +14,27 @@ def role_for(match, actor):
     return "author" if actor.user_id == match.author_id else "responder"
 
 
-async def unread(session, actor, match):
-    last_read = (
-        await session.scalar(
-            select(ChatReadState.last_read_sequence).where(
-                ChatReadState.match_id == match.id, ChatReadState.role == role_for(match, actor)
-            )
-        )
-        or 0
-    )
+def unread_messages(actor):
+    role = case((Match.author_id == actor.user_id, "author"), else_="responder")
     return (
-        await session.scalar(
-            select(func.count())
-            .select_from(ChatMessage)
-            .where(
-                ChatMessage.match_id == match.id,
-                ChatMessage.sender_id != actor.user_id,
-                ChatMessage.sequence > last_read,
-            )
+        select(ChatMessage.id, ChatMessage.match_id)
+        .join(Match, Match.id == ChatMessage.match_id)
+        .outerjoin(
+            ChatReadState, and_(ChatReadState.match_id == Match.id, ChatReadState.role == role)
         )
-        or 0
+        .where(
+            (Match.author_id == actor.user_id) | (Match.responder_id == actor.user_id),
+            ChatMessage.sender_id != actor.user_id,
+            ChatMessage.sequence > func.coalesce(ChatReadState.last_read_sequence, 0),
+        )
+    )
+
+
+async def unread(session, actor, match):
+    return await session.scalar(
+        unread_messages(actor)
+        .with_only_columns(func.count(ChatMessage.id))
+        .where(ChatMessage.match_id == match.id)
     )
 
 

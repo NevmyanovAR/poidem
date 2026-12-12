@@ -64,15 +64,16 @@ def prepare_photo(content: bytes, media_type: str, settings: Settings) -> Prepar
             with Image.open(io.BytesIO(content)) as original:
                 original.load()
                 oriented = ImageOps.exif_transpose(original)
-                image = Image.new("RGB", oriented.size, "white")
                 if oriented.mode in ("RGBA", "LA") or "transparency" in oriented.info:
-                    rgba = oriented.convert("RGBA")
+                    image = Image.new("RGB", oriented.size, "white")
+                    rgba = oriented if oriented.mode == "RGBA" else oriented.convert("RGBA")
                     image.paste(rgba, mask=rgba.getchannel("A"))
                 else:
-                    image.paste(oriented.convert("RGB"))
+                    image = oriented if oriented.mode == "RGB" else oriented.convert("RGB")
+                # Сохраняем только пиксели, без EXIF, ICC и комментариев источника.
+                image.info.clear()
                 image.thumbnail((settings.photo_max_edge, settings.photo_max_edge))
                 output = io.BytesIO()
-                # Новое растровое изображение, без EXIF/ICC/комментариев исходника.
                 image.save(output, "JPEG", quality=90, optimize=True)
                 result = output.getvalue()
                 if len(result) > settings.photo_max_bytes:

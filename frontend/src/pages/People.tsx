@@ -13,8 +13,10 @@ import { SafetyMenu } from '../components/SafetyMenu'
 import { ProfilePhoto } from '../components/PhotoViewer'
 import { RefreshGate, useAutoRefresh } from '../lib/autoRefresh'
 import { ApiError } from '../api/client'
+import { usePhotoVerificationPrompt } from '../state/photoVerificationPrompt'
 
 export function People() {
+  const askVerification = usePhotoVerificationPrompt(), responding = useRef(false)
   const location = useLocation()
   const { planId = '' } = useParams()
   const { authorization, loadPlan, loadAuthor, loadCapacity, respond, busy, connectionsError, trackPlanView } = useAppData()
@@ -63,10 +65,16 @@ export function People() {
         <section className="person-plan" aria-label="План встречи"><h2>{plan.title}</h2><p><CalendarDays size={16} /><span>{meetingDateLabel(plan)}</span></p><p><MapPin size={16} /><span>{plan.place}</span></p><PlaceCheckCaption value={plan.placeCheckStatus} /></section>
         <div className="person-response">
         {plan.own ? <Link className="button button-outline invite-button" to="/plans">Управлять планом</Link> : <>
-          {capacity.ownResponseId ? <div className="waiting-panel"><span className="eyebrow">Ожидает ответа</span><p>Автор увидит твою анкету и сможет принять или отклонить отклик</p><Link className="button button-outline" to="/plans?tab=outgoing">Мои отклики</Link></div> : <button type="button" className="button button-primary invite-button" disabled={busy || !capacity.canRespond} onClick={async () => {
-            await respond(plan, requestKey.current)
-            // Не повторяем команду: перечитываем доступность и после отказа сервера.
-            await reload()
+          {capacity.ownResponseId ? <div className="waiting-panel"><span className="eyebrow">Ожидает ответа</span><p>Автор увидит твою анкету и сможет принять или отклонить отклик</p><Link className="button button-outline" to="/plans?tab=outgoing">Мои отклики</Link></div> : <button type="button" className="button button-primary invite-button" disabled={busy || !capacity.canRespond} onClick={async event => {
+            const trigger = event.currentTarget
+            if (responding.current || busy || !capacity.canRespond) return
+            responding.current = true
+            try {
+              if (!await askVerification('respond', trigger)) return
+              await respond(plan, requestKey.current)
+              // Не повторяем команду: перечитываем доступность и после отказа сервера.
+              if (trigger.isConnected) await reload()
+            } finally { responding.current = false }
           }}>{busy ? 'Отправляем…' : 'Пойдём?'}<Heart size={18} /></button>}
           {!capacity.canRespond && !capacity.ownResponseId && <p className="small-note">{capacity.remaining === 0 ? 'На план уже ожидают ответа 15 человек' : 'Сейчас откликнуться на этот план нельзя'}</p>}
           {capacity.count > 0 && <p className="small-note">Ожидают ответа: {capacity.count} из {capacity.maximum}</p>}

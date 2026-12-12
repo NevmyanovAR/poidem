@@ -31,7 +31,8 @@ async def plan_author(plan_id: uuid.UUID, actor: Authenticated, session: Session
 async def author_photo(
     plan_id: uuid.UUID, actor: Authenticated, session: Session, request: Request
 ):
-    _, photo = await candidates.plan_author(session, actor, plan_id)
+    plan = await plans.get_plan(session, actor, plan_id)
+    _, photo = await candidates.visible_profile(session, plan.author.id)
     content = await candidates.photo_content(photo, request.app.state.settings)
     return Response(content, media_type="image/jpeg")
 
@@ -100,7 +101,8 @@ async def response_photo(
     response_id: uuid.UUID, actor: Authenticated, session: Session, request: Request
 ):
     entry = await connections.response_record(session, actor, response_id)
-    _, photo = await connections.response_profile(session, actor, entry)
+    target = await connections.response_subject(session, actor, entry)
+    _, photo = await candidates.visible_profile(session, target)
     return Response(
         await candidates.photo_content(photo, request.app.state.settings), media_type="image/jpeg"
     )
@@ -135,7 +137,8 @@ async def match_photo(
     session: Session,
     request: Request,
 ):
-    _, photo = await connections.match_photo(session, actor, match_id, role)
+    target = await connections.match_subject(session, actor, match_id, role)
+    _, photo = await candidates.visible_profile(session, target)
     return Response(
         await candidates.photo_content(photo, request.app.state.settings), media_type="image/jpeg"
     )

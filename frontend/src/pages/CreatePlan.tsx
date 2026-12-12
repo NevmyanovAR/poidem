@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CalendarDays, MapPin } from 'lucide-react'
@@ -22,7 +22,9 @@ const images = CATEGORY_COVERS
 
 export function CreatePlan() {
   const [params] = useSearchParams()
-  const { plans, plansLoading, authorization, editorial } = useAppData()
+  const { plans, plansLoading, authorization, editorial, refreshPlans } = useAppData()
+  const userId = authorization.status === 'verified' ? authorization.userId : ''
+  useEffect(() => { if (userId) void refreshPlans() }, [userId, refreshPlans])
   const ideaId = params.get('idea')
   const loadIdea = useCallback(() => ideaId ? editorial.idea(ideaId) : Promise.resolve(null), [editorial, ideaId])
   const ideaResource = useResource(ideaId ?? '', loadIdea)

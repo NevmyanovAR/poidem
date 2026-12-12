@@ -6,7 +6,7 @@ import { getTelegramInitData } from '../lib/telegram'
 import type { CreationQuota } from '../lib/planRules'
 import { emptyState } from './model'
 import { clearLegacyData } from '../lib/legacyStorage'
-import type { AuthorizationState, AppState, Profile, PublishedPlan, PlanResponse, PairMatch } from '../types'
+import type { AuthorizationState, AppState, Profile, PublishedPlan, PlanResponse } from '../types'
 import { AppContext } from './context'
 import type { AppContextValue } from './context'
 import type { NavigationSummary } from '../types'
@@ -21,14 +21,12 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   const writeFlight = useRef(false)
   const [profileError, setProfileError] = useState('')
   const [toast, setToast] = useState('')
-  const [publishedPlans, setPublishedPlans] = useState<PublishedPlan[]>([])
   const [dailyQuota, setDailyQuota] = useState<CreationQuota>(unavailableQuota)
   const [plansLoading, setPlansLoading] = useState(false)
   const [plansError, setPlansError] = useState('')
   const [planError, setPlanError] = useState('')
   const [incomingResponses, setIncomingResponses] = useState<PlanResponse[]>([])
   const [outgoingResponses, setOutgoingResponses] = useState<PlanResponse[]>([])
-  const [matches, setMatches] = useState<PairMatch[]>([])
   const [connectionsLoading, setConnectionsLoading] = useState(false)
   const [connectionsError, setConnectionsError] = useState('')
   const [navigationSummary, setNavigationSummary] = useState<NavigationSummary | null>(null)
@@ -55,7 +53,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         if (active.current && epoch === authEpoch.current && !closing.current) {
           setNavigationSummary(null)
           if (error instanceof ApiError && (error.status === 401 || error.code === 'AUTH_CONTEXT_CHANGED')) {
-            setData(emptyState()); setPublishedPlans([]); setIncomingResponses([]); setOutgoingResponses([]); setMatches([])
+            setData(emptyState()); setIncomingResponses([]); setOutgoingResponses([])
             setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
           }
         }
@@ -82,19 +80,19 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     return () => { window.clearInterval(interval); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh) }
   }, [authorization.status, refreshNavigation])
   const refreshConnections = useCallback((epoch = authEpoch.current): Promise<void> => {
-    if (!client.hasSession || closing.current) return Promise.resolve()
+    if (!active.current || epoch !== authEpoch.current || !client.hasSession || closing.current) return Promise.resolve()
     if (connectionFlight.current?.epoch === epoch) return connectionFlight.current.task
     const task = (async () => {
       setConnectionsLoading(true); setConnectionsError('')
       try {
-        const [incoming, outgoing, pairs] = await Promise.all([client.responses('incoming'), client.responses('outgoing'), client.matches()])
+        const [incoming, outgoing] = await Promise.all([client.responses('incoming'), client.responses('outgoing')])
         if (!active.current || closing.current || epoch !== authEpoch.current) return
-        setIncomingResponses(incoming); setOutgoingResponses(outgoing); setMatches(pairs)
+        setIncomingResponses(incoming); setOutgoingResponses(outgoing)
       } catch (error) {
         if (!active.current || closing.current || epoch !== authEpoch.current) return
         setConnectionsError(error instanceof Error ? error.message : 'Не удалось загрузить отклики')
         if (error instanceof ApiError && (error.status === 401 || error.code === 'AUTH_CONTEXT_CHANGED')) {
-          setIncomingResponses([]); setOutgoingResponses([]); setMatches([])
+          setIncomingResponses([]); setOutgoingResponses([])
           setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
         }
       } finally { if (active.current && epoch === authEpoch.current) setConnectionsLoading(false) }
@@ -105,23 +103,21 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     return task
   }, [client])
   const refreshPlans = useCallback((epoch = authEpoch.current): Promise<void> => {
-    if (!client.hasSession || closing.current) return Promise.resolve()
+    if (!active.current || epoch !== authEpoch.current || !client.hasSession || closing.current) return Promise.resolve()
     if (refreshFlight.current?.epoch === epoch) return refreshFlight.current.task
     const task = (async () => {
       setPlansLoading(true); setPlansError('')
       try {
-        const [own, catalogue, quota] = await Promise.all([client.plans(true), client.plans(false), client.quota()])
+        const [own, quota] = await Promise.all([client.plans(true), client.quota()])
         if (!active.current || closing.current || epoch !== authEpoch.current) return
         setData(current => ({ ...current, ownPlans: own }))
-        setPublishedPlans(catalogue.filter(plan => !plan.own && plan.author.id !== client.userId && plan.publicationStatus === 'published' && ['not_submitted', 'approved'].includes(plan.moderation?.status ?? '')))
         setDailyQuota(quota)
       } catch (error) {
         if (!active.current || closing.current || epoch !== authEpoch.current) return
         setPlansError(error instanceof Error ? error.message : 'Не удалось загрузить планы')
-        setPublishedPlans([])
         setDailyQuota(unavailableQuota())
         if (error instanceof ApiError && error.status === 401) {
-          setData(emptyState()); setPublishedPlans([]); setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
+          setData(emptyState()); setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
         }
       } finally { if (active.current && epoch === authEpoch.current) setPlansLoading(false) }
     })()
@@ -137,7 +133,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   function report(error: unknown) {
     if (!active.current || closing.current) return
     if (error instanceof ApiError && error.status === 401) {
-      setData(emptyState()); setPublishedPlans([]); setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
+      setData(emptyState()); setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
     }
     notify(error instanceof Error ? error.message : 'Не удалось выполнить запрос')
   }
@@ -149,8 +145,9 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     lastLaunch.current = raw
     const epoch = ++authEpoch.current
     setData(emptyState())
-    setIncomingResponses([]); setOutgoingResponses([]); setMatches([]); setConnectionsError('')
-    setPublishedPlans([]); setDailyQuota(unavailableQuota()); setPlansError(''); setPlanError('')
+    setPlansLoading(false); setConnectionsLoading(false)
+    setIncomingResponses([]); setOutgoingResponses([]); setConnectionsError('')
+    setDailyQuota(unavailableQuota()); setPlansError(''); setPlanError('')
     setNavigationSummary(null); setAuthorization({ status: 'checking' })
     try {
       const result = await client.authenticate(() => raw)
@@ -159,7 +156,6 @@ export function ApiProvider({ children }: { children: ReactNode }) {
       setAuthorization(result
         ? { status: 'verified', userId: result.user.id, verifiedAt: result.authorization.verified_at }
         : { status: 'unverified' })
-      if (result) { void refreshPlans(epoch); void refreshConnections(epoch) }
     } catch (error) {
       if (!active.current || closing.current || epoch !== authEpoch.current) return
       setData(emptyState())
@@ -178,23 +174,25 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     }
     // authenticate замкнут на один client; данные не берутся из localStorage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, refreshPlans, refreshConnections])
+  }, [client])
 
+  const verifiedUser = authorization.status === 'verified' ? authorization.userId : null
   const readConnection = useCallback(async <T,>(operation: () => Promise<T>): Promise<T> => {
     const epoch = authEpoch.current
-    if (authorization.status !== 'verified' || closing.current) throw new ApiError('AUTH_REQUIRED', 'Сначала войди через Telegram')
+    // A 401 clears the client before React unmounts the previous account's effects.
+    if (!verifiedUser || client.userId !== verifiedUser || closing.current) throw new ApiError('AUTH_REQUIRED', 'Сначала войди через Telegram')
     let result: T
     try { result = await operation() }
     catch (error) {
       if (epoch === authEpoch.current && error instanceof ApiError && (error.status === 401 || error.code === 'AUTH_CONTEXT_CHANGED')) {
-        setData(emptyState()); setPublishedPlans([]); setIncomingResponses([]); setOutgoingResponses([]); setMatches([])
+        setData(emptyState()); setIncomingResponses([]); setOutgoingResponses([])
         setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified', code: error instanceof ApiError ? error.code : undefined })
       }
       throw error
     }
-    if (!active.current || closing.current || epoch !== authEpoch.current) throw new ApiError('AUTH_CONTEXT_CHANGED', 'Аккаунт сменился')
+    if (!active.current || closing.current || epoch !== authEpoch.current || client.userId !== verifiedUser) throw new ApiError('AUTH_CONTEXT_CHANGED', 'Аккаунт сменился')
     return result
-  }, [authorization.status])
+  }, [verifiedUser, client])
   const meeting = useMemo<AppContextValue['meeting']>(() => ({
     meetingDetails: (...args) => readConnection(() => client.meetingDetails(...args)),
     meetingCommand: (...args) => readConnection(() => client.meetingCommand(...args)),
@@ -275,8 +273,8 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         // Исполнитель удалил собственный аккаунт: сервер уже отозвал его сессии.
         authEpoch.current++; autoAuthDisabled.current = true; client.clear()
         clearLegacyData(true)
-        setData(emptyState()); setPublishedPlans([]); setDailyQuota(unavailableQuota())
-        setIncomingResponses([]); setOutgoingResponses([]); setMatches([])
+        setData(emptyState()); setDailyQuota(unavailableQuota())
+        setIncomingResponses([]); setOutgoingResponses([])
         setNavigationSummary(null); setAuthorization({ status: 'unverified' })
       }
       return result
@@ -289,7 +287,11 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     setModerationNotificationSettings: (...args) => readConnection(() => client.setModerationNotificationSettings(...args)),
     deletionPreview: () => readConnection(() => client.deletionPreview()),
     report: (...args) => readConnection(() => client.report(...args)),
-    block: (...args) => readConnection(() => client.block(...args)),
+    block: async (...args) => {
+      const result = await readConnection(() => client.block(...args))
+      setActivityRevision(value => value + 1)
+      return result
+    },
     blocks: () => readConnection(() => client.blocks()),
     unblock: id => readConnection(() => client.unblock(id)),
     adminSession: () => readConnection(() => client.adminSession()),
@@ -299,6 +301,10 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     reportPhotoUrl: id => client.reportPhotoUrl(id),
   }), [client, readConnection])
   const loadPlan = useCallback((id: string) => readConnection(() => client.plan(id)), [client, readConnection])
+  const loadCatalogue = useCallback(() => readConnection(async () => {
+    const catalogue = await client.plans(false)
+    return catalogue.filter(plan => !plan.own && plan.author.id !== client.userId && plan.publicationStatus === 'published' && ['not_submitted', 'approved'].includes(plan.moderation?.status ?? ''))
+  }), [client, readConnection])
   const loadAuthor = useCallback((id: string) => readConnection(() => client.planAuthor(id)), [client, readConnection])
   const loadCapacity = useCallback((id: string) => readConnection(() => client.capacity(id)), [client, readConnection])
   const loadMatch = useCallback((id: string) => readConnection(() => client.match(id)), [client, readConnection])
@@ -312,7 +318,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   const sendMessage = useCallback(async (id: string, text: string, key: string) => { const result = await readConnection(() => client.sendMessage(id, text, key)); void navigationChanged(); return result }, [client, readConnection, navigationChanged])
   const readChat = useCallback(async (id: string, sequence: number) => { const result = await readConnection(() => client.readChat(id, sequence)); void navigationChanged(); return result }, [client, readConnection, navigationChanged])
   async function writeConnection(operation: () => Promise<PlanResponse>): Promise<PlanResponse | null> {
-    if (authorization.status !== 'verified' || busy || writeFlight.current || closing.current) return null
+    if (!verifiedUser || client.userId !== verifiedUser || busy || writeFlight.current || closing.current) return null
     const epoch = authEpoch.current
     writeFlight.current = true; setBusy(true); setConnectionsError('')
     try {
@@ -328,15 +334,15 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         const message = error instanceof Error ? error.message : 'Не удалось сохранить отклик'
         report(error)
         if (error instanceof ApiError && error.status === 409) await Promise.all([refreshPlans(epoch), refreshConnections(epoch)])
-        setConnectionsError(message)
+        if (active.current && epoch === authEpoch.current) setConnectionsError(message)
       }
       return null
-    } finally { writeFlight.current = false; if (active.current && epoch === authEpoch.current) setBusy(false) }
+    } finally { writeFlight.current = false; if (active.current) setBusy(false) }
   }
 
   async function writePlan(operation: () => Promise<PublishedPlan>, message: string): Promise<boolean> {
     if (writeFlight.current) return false
-    if (authorization.status !== 'verified' || busy || closing.current) {
+    if (!verifiedUser || client.userId !== verifiedUser || busy || closing.current) {
       setPlanError('Сначала войди через Telegram и сохрани анкету'); return false
     }
     const epoch = authEpoch.current
@@ -366,9 +372,9 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     editorial,
     safety, meeting, admin, trackPlanView,
     navigationSummary: authorization.status === 'verified' ? navigationSummary : null, refreshNavigation, activityRevision, loadDialogs,
-    data, plans: data.ownPlans, publishedPlans,
+    data, plans: data.ownPlans, loadCatalogue,
     authorization, busy, dailyQuota, plansLoading, plansError, planError,
-    incomingResponses, outgoingResponses, matches, connectionsLoading, connectionsError, refreshConnections,
+    incomingResponses, outgoingResponses, connectionsLoading, connectionsError, refreshConnections,
     loadPlan, loadAuthor, loadCapacity, loadMatch, loadContact,
     loadPlanResponses,
     loadActivity, hideArchive, loadChat, loadMessages, sendMessage, readChat,
@@ -402,8 +408,8 @@ export function ApiProvider({ children }: { children: ReactNode }) {
         }
         const result = await client.deleteAccount(expectedUserId)
         if (!active.current) return false
-        setData(emptyState()); setPublishedPlans([]); setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified' })
-        setIncomingResponses([]); setOutgoingResponses([]); setMatches([]); setConnectionsError('')
+        setData(emptyState()); setDailyQuota(unavailableQuota()); setAuthorization({ status: 'unverified' })
+        setIncomingResponses([]); setOutgoingResponses([]); setConnectionsError('')
         autoAuthDisabled.current = true
         clearLegacyData(true)
         notify(result.media_cleanup_pending ? 'Аккаунт удалён. Очистка файлов будет повторена сервером' : 'Аккаунт и фотографии удалены')

@@ -8,6 +8,7 @@ import { SafetyMenu } from '../components/SafetyMenu'
 import { matchPartner, matchPartnerDeleted } from '../lib/recordActions'
 import type { ChatMessage, ChatState } from '../types'
 import { ApiError } from '../api/client'
+import { useResource } from '../components/admin/common'
 
 function mergeMessages(previous: ChatMessage[], next: ChatMessage[]) {
   const byId = new Map(previous.map(message => [message.id, message]))
@@ -27,8 +28,9 @@ function ChatConversation({ id }: { id: string }) {
   const location = useLocation()
   const fromMatch = location.state?.fromMatch === true
   const backTo = returnTarget(location.state, '/chats')
-  const { loadChat, loadMessages, sendMessage, readChat, matches } = useAppData()
-  const currentMatch = matches.find(pair => pair.id === id)
+  const { loadChat, loadMessages, sendMessage, readChat, loadMatch } = useAppData()
+  const loadPair = useCallback(() => loadMatch(id), [id, loadMatch])
+  const { data: currentMatch } = useResource(id, loadPair)
   const partner = currentMatch ? matchPartner(currentMatch) : null
   const [state, setState] = useState<ChatState | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])

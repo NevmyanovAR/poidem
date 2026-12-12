@@ -19,7 +19,7 @@ export interface AppContextValue {
   safety: Pick<ApiClient, 'moderationNotificationSettings' | 'setModerationNotificationSettings' | 'deletionPreview' | 'report' | 'block' | 'blocks' | 'unblock' | 'adminSession' | 'adminReports' | 'adminReport' | 'adminDecision' | 'reportPhotoUrl'>
   data: AppState
   plans: Plan[]
-  publishedPlans: PublishedPlan[]
+  loadCatalogue: () => Promise<PublishedPlan[]>
   authorization: AuthorizationState
   dailyQuota: CreationQuota
   toast: string
@@ -40,7 +40,6 @@ export interface AppContextValue {
   reset: () => void
   incomingResponses: PlanResponse[]
   outgoingResponses: PlanResponse[]
-  matches: PairMatch[]
   connectionsLoading: boolean
   connectionsError: string
   refreshConnections: () => Promise<void>

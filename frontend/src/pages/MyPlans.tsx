@@ -13,7 +13,7 @@ const tabs = [['own', 'Мои идеи'], ['outgoing', 'Отклики'], ['arch
 
 export function MyPlans() {
   const location = useLocation()
-  const { authorization, plansLoading, plansError, planError, refreshPlans, cancelPlan, busy,
+  const { authorization, planError, cancelPlan, busy,
     incomingResponses, outgoingResponses, connectionsLoading, connectionsError, refreshConnections, refreshNavigation } = useAppData()
   const [params, setParams] = useSearchParams()
   const requested = params.get('tab') ?? 'own'
@@ -38,7 +38,6 @@ export function MyPlans() {
     void document.fonts.ready.then(reveal)
     return () => { live = false; observer.disconnect() }
   }, [tab])
-  useEffect(() => { if (authorization.status === 'verified') { void refreshPlans(); void refreshConnections() } }, [authorization.status, refreshPlans, refreshConnections])
   useAutoRefresh(() => { void refreshConnections(); void refreshNavigation() }, authorization.status === 'verified' && ['incoming', 'outgoing'].includes(tab), tab)
   const planFilter = ['incoming', 'outgoing', 'archive'].includes(tab) ? params.get('plan') : null
   const responses = (tab === 'incoming' ? incomingResponses : outgoingResponses).filter(response => !response.archived && (!planFilter || response.planId === planFilter))
@@ -52,8 +51,8 @@ export function MyPlans() {
     <nav className="filter-row plans-tabs" aria-label="Разделы моих планов" ref={navigation}>{tabs.map(([key, label]) => <button className={`chip ${tab === key || tab === 'incoming' && key === 'own' ? 'selected' : ''}`} key={key} aria-pressed={tab === key || tab === 'incoming' && key === 'own'} onClick={() => setParams({ tab: key })}>{label}</button>)}</nav>
     {tab === 'incoming' && <div className="incoming-heading"><Link className="back-link" to="/plans?tab=own">К моим идеям</Link><h2>Полученные отклики</h2></div>}
     {authorization.status !== 'verified' ? <EmptyState title="Войди, чтобы увидеть свои планы" action="Моя анкета" to="/profile">Планы сохраняются в твоём аккаунте на сервере</EmptyState> : tab === 'own' || tab === 'archive' ? <ActivityFeed key={`${authorization.userId}:${tab}:${planFilter ?? ''}`} archive={tab === 'archive'} view={tab === 'own' ? 'own' : 'all'} revision={revision} onCancel={setCancelling} planId={planFilter ?? undefined} /> : <>
-      {(plansError || planError || connectionsError) && <p role="alert" className="field-error">{planError || plansError || connectionsError} <button type="button" className="text-link" disabled={connectionsLoading} onClick={() => { void refreshPlans(); void refreshConnections() }}>Повторить загрузку</button></p>}
-      {!count && (plansLoading || connectionsLoading) ? <p role="status">Загружаем планы и отклики…</p> : null}
+      {(planError || connectionsError) && <p role="alert" className="field-error">{planError || connectionsError} <button type="button" className="text-link" disabled={connectionsLoading} onClick={() => void refreshConnections()}>Повторить загрузку</button></p>}
+      {!count && connectionsLoading ? <p role="status">Загружаем планы и отклики…</p> : null}
       <div className="my-plans-list">
         {responseTab && activeResponses.map(response => <ResponseCard key={response.id} response={response} />)}
       </div>
@@ -61,7 +60,7 @@ export function MyPlans() {
       {responseTab && !!historicalResponses.length && <ResponseHistory key={`${authorization.userId}:${tab}:${planFilter ?? ''}`} responses={historicalResponses} initiallyOpen={!activeResponses.length} />}
       {responseTab && responses.some(response => response.status === 'accepted') && <p className="small-note">Подтверждённые пары и встречи доступны в <Link className="text-link" to="/chats">«Чатах»</Link></p>}
       {responseTab && <p className="small-note">История архивных планов доступна в разделе «Архив»</p>}
-      {!count && !plansLoading && !connectionsLoading && !plansError && !connectionsError && !(responseTab && responses.some(response => response.status === 'accepted')) && <EmptyState title="Пока без планов в этом разделе" action="Найти первый план" to="/catalog">Выбери что-нибудь по душе или предложи свою идею. Пусть хороший вечер начнётся с одного шага</EmptyState>}
+      {!count && !connectionsLoading && !connectionsError && !(responseTab && responses.some(response => response.status === 'accepted')) && <EmptyState title="Пока без планов в этом разделе" action="Найти первый план" to="/catalog">Выбери что-нибудь по душе или предложи свою идею. Пусть хороший вечер начнётся с одного шага</EmptyState>}
     </>}
     {cancelling && <Modal title="Отменить план?" onClose={() => { if (!busy) setCancelling(null) }}><p>План исчезнет из каталога и перейдёт в архив. Ожидающие отклики закроются; участникам будут поставлены уведомления с учётом их настроек. История сохранится. Дневной лимит не восстанавливается</p><button type="button" className="button button-outline" disabled={busy} onClick={async () => { if (await cancelPlan(cancelling)) { setCancelling(null); setRevision(value => value + 1) } }}>{busy ? 'Отменяем…' : 'Отменить план'}</button>{planError && <p role="alert" className="field-error">{planError}</p>}</Modal>}
   </>

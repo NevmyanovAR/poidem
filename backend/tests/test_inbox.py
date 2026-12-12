@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from test_accounts import clients as clients
 from test_accounts import headers, login
@@ -54,6 +54,30 @@ def test_dialogs_use_existing_messages_and_private_read_states(members, clients)
         assert clients().get(path).status_code == 401
 
 
+def test_dialog_page_reads_messages_and_interests_in_batches(members):
+    (client, _), _ = members
+    for _ in range(3):
+        paired(members)
+    queries = []
+
+    def observe(_conn, _cursor, statement, _params, _context, _many):
+        if "chat_messages" in statement or "profile_interests" in statement:
+            queries.append(statement)
+
+    engine = client.app.state.database.engine.sync_engine
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        counts = []
+        for limit in (1, 3):
+            queries.clear()
+            page = client.get("/api/v1/me/chats", params={"limit": limit})
+            assert page.status_code == 200 and len(page.json()["items"]) == limit
+            counts.append(len(queries))
+        assert counts[0] > 0 and counts[1] == counts[0]
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
+
+
 def test_dialog_order_and_pagination_use_global_last_activity(members, migration_engine):
     (a, aa), (b, bb) = members
     ids = [paired(members)[1] for _ in range(3)]
@@ -78,6 +102,29 @@ def test_dialog_order_and_pagination_use_global_last_activity(members, migration
         found.extend(item["match"]["id"] for item in page["items"])
     assert found == [ids[0], ids[1], ids[2]]
     assert a.get("/api/v1/me/chats?cursor=bad").status_code == 422
+
+
+def test_shared_participants_keep_each_matches_photo_scope(members, migration_engine):
+    visible_plan, visible_match = paired(members)
+    hidden_plan, hidden_match = paired(members)
+    with Session(migration_engine) as session:
+        session.get(Plan, uuid.UUID(hidden_plan["id"])).moderation_status = "blocked"
+        session.commit()
+
+    for client, _ in members:
+        items = client.get("/api/v1/me/chats").json()["items"]
+        matches = {item["match"]["id"]: item["match"] for item in items}
+        assert matches[visible_match]["plan_id"] == visible_plan["id"]
+        for participant in matches[visible_match]["participants"]:
+            url = f"/api/v1/matches/{visible_match}/photo/{participant['role']}"
+            assert participant["profile"]["photo"]["url"] == url
+            assert len(participant["profile"]["interests"]) == 3
+            assert client.get(url).status_code == 200
+        for participant in matches[hidden_match]["participants"]:
+            assert participant["profile"] is None
+            assert client.get(
+                f"/api/v1/matches/{hidden_match}/photo/{participant['role']}"
+            ).status_code == 404
 
 
 def test_own_view_prioritizes_actions_future_draft_history_across_pages(members, migration_engine):

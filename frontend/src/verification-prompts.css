@@ -1,0 +1,21 @@
+.photo-prompt {
+  border: 0; padding: 0; color: var(--wine); background: transparent;
+  width: min(460px, calc(100% - 32px)); max-height: calc(100dvh - 32px - var(--app-safe-top, 0px) - var(--app-safe-bottom, 0px));
+  overflow: auto; overscroll-behavior: contain; border-radius: 24px;
+}
+.photo-prompt::backdrop { background: rgb(85 7 7 / 88%); }
+.photo-prompt-card { position: relative; background: var(--sky); padding: 48px 24px 24px; text-align: center; }
+.photo-prompt h2 { font-family: var(--font-heading); font-size: 32px; line-height: 1.15; margin: 20px 0 16px; color: var(--wine); overflow-wrap: anywhere; }
+.photo-prompt p { font-size: 14px; line-height: 1.6; margin: 0; color: var(--wine); }
+.photo-prompt-camera { display: block; margin: 0 auto; }
+.photo-prompt-close { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; color: var(--wine); background: transparent; }
+.photo-prompt-actions { display: grid; gap: 12px; margin-top: 28px; }
+.photo-prompt .button { width: 100%; min-height: 48px; padding: 14px 18px; line-height: 1.5; white-space: normal; }
+.photo-prompt .photo-prompt-primary { color: #fff; background: var(--wine); border: 1px solid var(--wine); }
+.photo-prompt .photo-prompt-secondary { color: var(--wine); background: transparent; border: 1px solid var(--wine); }
+.photo-prompt button:hover { transform: none; }
+.photo-prompt button:focus-visible { outline: 2px solid var(--wine); outline-offset: -5px; }
+.photo-prompt-entry { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; background: rgb(85 7 7 / 88%); padding: max(16px, var(--app-safe-top, 0px), env(safe-area-inset-top, 0px)) max(16px, var(--app-safe-right, 0px), env(safe-area-inset-right, 0px)) max(16px, var(--app-safe-bottom, 0px), env(safe-area-inset-bottom, 0px)) max(16px, var(--app-safe-left, 0px), env(safe-area-inset-left, 0px)); }
+.photo-prompt-entry[open] { display: grid; place-items: center; }
+.photo-prompt-entry .photo-prompt-card { width: min(100%, 460px); border-radius: 24px; }
+@media (min-width: 700px) { .photo-prompt-card { padding: 56px 36px 32px; } }

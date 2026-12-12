@@ -54,14 +54,14 @@ async def answers_for(session, survey):
     )
 
 
-async def experience(session, user_id):
+def confirmed_partner_query(user_id):
     # Источник истины — текущие ответы, не второй журнал/снимок счёта.
     # Исправление ответа пересчитывается сразу; множество партнёров не накручивается
     # повторами одной пары. Имена/фото/жалобы/блокировки/оценки не участвуют.
     author = FeedbackAnswer.__table__.alias("experience_author")
     responder = FeedbackAnswer.__table__.alias("experience_responder")
     partner = case((Match.author_id == user_id, Match.responder_id), else_=Match.author_id)
-    query = (
+    return (
         select(func.count(distinct(partner)))
         .select_from(Match)
         .join(Survey, Survey.match_id == Match.id)
@@ -82,11 +82,14 @@ async def experience(session, user_id):
             responder.c.met.is_(True),
         )
     )
-    from poidem.services.impressions import count_partners
+
+
+async def experience(session, user_id):
+    from poidem.services.impressions import partner_count_query
 
     return ExperienceDTO(
-        unique_confirmed_partners=await session.scalar(query),
-        pleasant_communication=await count_partners(session, user_id)
+        unique_confirmed_partners=await session.scalar(confirmed_partner_query(user_id)),
+        pleasant_communication=await session.scalar(partner_count_query(user_id))
         >= session.info.get("positive_impressions_threshold", 3),
     )
 

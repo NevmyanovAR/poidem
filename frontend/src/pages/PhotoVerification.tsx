@@ -1,7 +1,7 @@
 import { ApiError } from '../api/client'
 import { Modal } from '../components/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { ArrowLeft, Camera, UserRound } from 'lucide-react'
 import { useAutoRefresh } from '../lib/autoRefresh'
 import { useAppData } from '../state/context'
@@ -9,7 +9,8 @@ import { useResource } from '../components/admin/common'
 import { verificationLabels } from '../api/verification'
 import type { VerificationRequest } from '../api/verification'
 import { PhotoVerified } from '../components/PhotoVerified'
-import { PhotoCorrectionCard } from '../components/VerificationInvitation'
+import { PhotoCorrectionCard } from '../components/PhotoCorrectionCard'
+import { verificationReturn } from '../state/photoVerificationPrompt'
 import '../verification.css'
 
 export function PhotoVerification() {
@@ -19,6 +20,7 @@ export function PhotoVerification() {
 }
 
 function VerificationFlow() {
+  const { state: navigationState } = useLocation()
   const { verification, admin } = useAppData()
   const load = useCallback(() => verification.verificationStatus(), [verification])
   const resource = useResource('photo-verification', load)
@@ -94,7 +96,7 @@ function VerificationFlow() {
   const state = resource.data
   const capturing = camera || !!shot
   return <section className="settings-page verification-page" data-capturing={capturing}>
-    <Link to="/settings" className="back-link"><ArrowLeft size={16} />Настройки</Link><h1>Подтвердить фото</h1>
+    <Link to={verificationReturn(navigationState)} className="back-link"><ArrowLeft size={16} />{verificationReturn(navigationState) === '/settings' ? 'Настройки' : 'Назад'}</Link><h1>Подтвердить фото</h1>
     {!capturing && decisions.data && <PhotoCorrectionCard rows={decisions.data.items} />}
     {decisions.error && <p className="small-note" role="status">Не удалось загрузить решения по аккаунту. <button className="text-link" onClick={decisions.refresh}>Повторить загрузку решений</button><Link className="text-link" to="/settings/moderation">Открыть решения и разбор</Link></p>}
     {resource.loading && !state && <p role="status">Загружаем статус…</p>}

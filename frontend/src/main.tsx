@@ -13,9 +13,10 @@ import './theme.css'
 import './styles.css'
 import './polish.css'
 import { PhotoViewerProvider } from './components/PhotoViewer'
+import { PhotoVerificationPrompts } from './components/PhotoVerificationPrompts'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <BrowserRouter><ApiProvider><PhotoViewerProvider><App /></PhotoViewerProvider></ApiProvider></BrowserRouter>
+    <BrowserRouter><ApiProvider><PhotoViewerProvider><PhotoVerificationPrompts><App /></PhotoVerificationPrompts></PhotoViewerProvider></ApiProvider></BrowserRouter>
   </React.StrictMode>,
 )

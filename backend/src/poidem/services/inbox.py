@@ -5,12 +5,12 @@ import json
 import uuid
 from datetime import datetime
 
-from sqlalchemy import and_, case, func, select, tuple_
+from sqlalchemy import and_, func, select, true, tuple_
 
 from poidem.api.errors import AppError
-from poidem.db.models import ChatMessage, ChatReadState, Match, Plan, PlanResponse
+from poidem.db.models import ChatMessage, Match, Plan, PlanResponse
 from poidem.schemas.inbox import DialogDTO, DialogPage, LastMessageDTO, NavigationDTO
-from poidem.services import archive, connections, plans, safety
+from poidem.services import archive, chat, connections, plans, safety
 
 
 def actionable(at):
@@ -40,19 +40,8 @@ def membership(actor):
 
 async def navigation(session, actor):
     await plans.require_active(session, actor, allow_blocked=True)
-    role = case((Match.author_id == actor.user_id, "author"), else_="responder")
-    unread = (
-        select(func.count(ChatMessage.id), func.count(func.distinct(ChatMessage.match_id)))
-        .select_from(ChatMessage)
-        .join(Match, Match.id == ChatMessage.match_id)
-        .outerjoin(
-            ChatReadState, and_(ChatReadState.match_id == Match.id, ChatReadState.role == role)
-        )
-        .where(
-            membership(actor),
-            ChatMessage.sender_id != actor.user_id,
-            ChatMessage.sequence > func.coalesce(ChatReadState.last_read_sequence, 0),
-        )
+    unread = chat.unread_messages(actor).with_only_columns(
+        func.count(ChatMessage.id), func.count(func.distinct(ChatMessage.match_id))
     )
     messages, dialogs = (await session.execute(unread)).one()
     pending = await session.scalar(
@@ -69,15 +58,19 @@ async def navigation(session, actor):
 async def dialogs(session, actor, *, cursor=None, limit=20):
     await plans.require_active(session, actor, allow_blocked=True)
     last = (
-        select(ChatMessage.created_at)
+        select(ChatMessage.body, ChatMessage.sender_id, ChatMessage.created_at)
         .where(ChatMessage.match_id == Match.id)
         .order_by(ChatMessage.sequence.desc())
         .limit(1)
         .correlate(Match)
-        .scalar_subquery()
+        .lateral()
     )
-    stamp = func.coalesce(last, Match.created_at)
-    query = select(Match, stamp.label("activity_at")).where(membership(actor))
+    stamp = func.coalesce(last.c.created_at, Match.created_at)
+    query = (
+        select(Match, stamp.label("activity_at"), last.c.body, last.c.sender_id, last.c.created_at)
+        .outerjoin(last, true())
+        .where(membership(actor))
+    )
     if cursor:
         try:
             owner, date, identity = json.loads(
@@ -92,30 +85,25 @@ async def dialogs(session, actor, *, cursor=None, limit=20):
     rows = (
         await session.execute(query.order_by(stamp.desc(), Match.id.desc()).limit(limit + 1))
     ).all()
-    items = []
-    for match, activity_at in rows[:limit]:
-        message = await session.scalar(
-            select(ChatMessage)
-            .where(ChatMessage.match_id == match.id)
-            .order_by(ChatMessage.sequence.desc())
-            .limit(1)
-        )
-        items.append(
-            DialogDTO(
-                match=await connections.match_dto(session, actor, match),
-                last_message=LastMessageDTO(
-                    text=message.body,
-                    sender="self" if message.sender_id == actor.user_id else "other",
-                    created_at=message.created_at,
-                )
-                if message
-                else None,
-                last_activity_at=activity_at,
+    page = rows[:limit]
+    matches = await connections.match_dtos(session, actor, [row[0] for row in page])
+    items = [
+        DialogDTO(
+            match=pair,
+            last_message=LastMessageDTO(
+                text=row.body,
+                sender="self" if row.sender_id == actor.user_id else "other",
+                created_at=row.created_at,
             )
+            if row.created_at is not None
+            else None,
+            last_activity_at=row.activity_at,
         )
+        for pair, row in zip(matches, page, strict=True)
+    ]
     following = None
     if len(rows) > limit:
-        match, activity_at = rows[limit - 1]
+        match, activity_at = page[-1][:2]
         following = base64.urlsafe_b64encode(
             json.dumps([str(actor.user_id), activity_at.isoformat(), str(match.id)]).encode()
         ).decode()

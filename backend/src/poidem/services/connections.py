@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select, tuple_, update
 from poidem.api.errors import AppError
 from poidem.db.models import (
     Category,
+    ChatMessage,
     ChatReadState,
     ChatThread,
     IdempotencyRecord,
@@ -63,7 +64,7 @@ async def optional_profile(session, user_id, url):
         return None
 
 
-async def response_profile(session, actor, entry):
+async def response_subject(session, actor, entry):
     await plans.require_active(session, actor)
     if entry.status not in ACTIVE:
         raise candidates.not_found()
@@ -76,7 +77,11 @@ async def response_profile(session, actor, entry):
         plan.publication_status != "published" or plan.starts_at <= plans.now()
     ):
         raise candidates.not_found()
-    target = entry.responder_id if actor.user_id == entry.plan_author_id else entry.plan_author_id
+    return entry.responder_id if actor.user_id == entry.plan_author_id else entry.plan_author_id
+
+
+async def response_profile(session, actor, entry):
+    target = await response_subject(session, actor, entry)
     return await candidates.public_profile(
         session, target, f"/api/v1/responses/{entry.id}/profile/photo"
     )
@@ -174,8 +179,8 @@ async def capacity(session, actor, plan_id):
         allowed = not await safety.blocked(session, actor.user_id, plan.author.id)
     if allowed:
         try:
-            await candidates.public_profile(session, actor.user_id, "")
-            await candidates.public_profile(session, plan.author.id, "")
+            await candidates.visible_profile(session, actor.user_id)
+            await candidates.visible_profile(session, plan.author.id)
         except AppError:
             allowed = False
     return CapacityDTO(
@@ -222,8 +227,8 @@ async def send(session, actor, plan_id, payload, key):
         raise AppError(409, "RESPONSE_ALREADY_DECIDED", "Для этого плана уже выбрана пара")
     # Тот же набор публичной доступности, что у каталога, плюс проверка фото обоих.
     await plans.get_plan(session, actor, plan_id)
-    responder_profile, _ = await candidates.public_profile(session, actor.user_id, "")
-    author_profile, _ = await candidates.public_profile(session, plan.author_id, "")
+    responder_profile, _ = await candidates.visible_profile(session, actor.user_id)
+    author_profile, _ = await candidates.visible_profile(session, plan.author_id)
     if plan.version != payload.expected_plan_version:
         raise AppError(409, "PLAN_VERSION_CONFLICT", "План изменился — открой его заново")
     entry = await session.scalar(
@@ -317,8 +322,8 @@ async def decide(session, actor, response_id, payload):
     if plan.moderation_status not in plans.VISIBLE_MODERATION:
         raise AppError(409, "PLAN_NOT_AVAILABLE", "Этот план недоступен для знакомства")
     if target == "accepted":
-        await candidates.public_profile(session, actor.user_id, "")
-        await candidates.public_profile(session, entry.responder_id, "")
+        await candidates.visible_profile(session, actor.user_id)
+        await candidates.visible_profile(session, entry.responder_id)
         if entry.agreed_plan_version != plan.version:
             raise AppError(
                 409, "PLAN_VERSION_CONFLICT", "Условия плана изменились — нужно новое согласие"
@@ -416,47 +421,95 @@ async def list_responses(session, actor, *, incoming, plan_id=None, cursor=None,
     )
 
 
-async def match_dto(session, actor, entry):
+async def match_dtos(session, actor, entries):
     from poidem.services import archive, chat
-    from poidem.services.restrictions import blocked
+    from poidem.services.restrictions import blocked_expression
 
-    plan = await session.get(Plan, entry.plan_id)
-    category = await session.get(Category, plan.category_code)
-    participants = []
-    for role, user_id in (("author", entry.author_id), ("responder", entry.responder_id)):
-        profile = (
-            await optional_profile(session, user_id, f"/api/v1/matches/{entry.id}/photo/{role}")
-            if plan.moderation_status in plans.VISIBLE_MODERATION
-            else None
+    if not entries:
+        return []
+    if any(actor.user_id not in (entry.author_id, entry.responder_id) for entry in entries):
+        raise missing()
+    plan_rows = await session.execute(
+        select(Plan, Category.cover_asset_key)
+        .join(Category, Category.code == Plan.category_code)
+        .where(Plan.id.in_([entry.plan_id for entry in entries]))
+    )
+    plans_by_id = {plan.id: (plan, cover) for plan, cover in plan_rows}
+    identities = {uid for entry in entries for uid in (entry.author_id, entry.responder_id)}
+    states = {
+        uid: (deleted, restricted)
+        for uid, deleted, restricted in await session.execute(
+            select(
+                User.id,
+                User.erased_at.is_not(None),
+                (User.account_status == "blocked") | blocked_expression(User.id),
+            ).where(User.id.in_(identities))
         )
-        user = await session.get(User, user_id)
-        participants.append(
-            ParticipantDTO(
-                role=role,
-                profile=profile,
-                deleted=bool(user and user.erased_at),
-                restricted=bool(user and user.account_status == "blocked")
-                or await blocked(session, user_id),
+    }
+    profiles = await candidates.public_profiles(
+        session,
+        {
+            uid
+            for entry in entries
+            if plans_by_id[entry.plan_id][0].moderation_status in plans.VISIBLE_MODERATION
+            for uid in (entry.author_id, entry.responder_id)
+        },
+    )
+    counts = dict(
+        (
+            await session.execute(
+                chat.unread_messages(actor)
+                .with_only_columns(ChatMessage.match_id, func.count(ChatMessage.id))
+                .where(ChatMessage.match_id.in_([entry.id for entry in entries]))
+                .group_by(ChatMessage.match_id)
+            )
+        ).all()
+    )
+    items = []
+    for entry in entries:
+        plan, cover = plans_by_id[entry.plan_id]
+        participants = []
+        for role, uid in (("author", entry.author_id), ("responder", entry.responder_id)):
+            profile = (
+                profiles.get(uid) if plan.moderation_status in plans.VISIBLE_MODERATION else None
+            )
+            deleted, restricted = states[uid]
+            participants.append(
+                ParticipantDTO(
+                    role=role,
+                    profile=profile.dto(f"/api/v1/matches/{entry.id}/photo/{role}")
+                    if profile
+                    else None,
+                    deleted=deleted,
+                    restricted=restricted,
+                )
+            )
+        items.append(
+            MatchDTO(
+                id=entry.id,
+                plan_id=plan.id,
+                title=plan.title,
+                image=cover,
+                starts_at=entry.meeting_starts_at,
+                time_zone=entry.meeting_time_zone,
+                place=entry.meeting_place,
+                place_check_status=plan.place_check_status
+                if plan.place_checked_revision == plan.place_revision
+                and plan.place == entry.meeting_place
+                else "pending",
+                created_at=entry.created_at,
+                participants=participants,
+                archived=archive.is_archived(plan),
+                meeting_cancelled=plan.publication_status == "cancelled",
+                unread_count=counts.get(entry.id, 0),
+                viewer_role="author" if actor.user_id == entry.author_id else "responder",
             )
         )
-    return MatchDTO(
-        id=entry.id,
-        plan_id=plan.id,
-        title=plan.title,
-        image=category.cover_asset_key,
-        starts_at=entry.meeting_starts_at,
-        time_zone=entry.meeting_time_zone,
-        place=entry.meeting_place,
-        place_check_status=plan.place_check_status
-        if plan.place_checked_revision == plan.place_revision and plan.place == entry.meeting_place
-        else "pending",
-        created_at=entry.created_at,
-        participants=participants,
-        archived=archive.is_archived(plan),
-        meeting_cancelled=plan.publication_status == "cancelled",
-        unread_count=await chat.unread(session, actor, entry),
-        viewer_role="author" if actor.user_id == entry.author_id else "responder",
-    )
+    return items
+
+
+async def match_dto(session, actor, entry):
+    return (await match_dtos(session, actor, [entry]))[0]
 
 
 async def list_matches(session, actor, *, cursor=None, limit=20):
@@ -473,19 +526,23 @@ async def list_matches(session, actor, *, cursor=None, limit=20):
     ).all()
     page = rows[:limit]
     return MatchPage(
-        items=[await match_dto(session, actor, entry) for entry in page],
+        items=await match_dtos(session, actor, page),
         next_cursor=plans.encode_cursor(page[-1].created_at, page[-1].id)
         if len(rows) > limit
         else None,
     )
 
 
-async def match_photo(session, actor, match_id, role):
+async def match_subject(session, actor, match_id, role):
     entry = await match_record(session, actor, match_id)
     plan = await session.get(Plan, entry.plan_id)
     if plan.moderation_status not in plans.VISIBLE_MODERATION:
         raise missing()
-    user_id = entry.author_id if role == "author" else entry.responder_id
+    return entry.author_id if role == "author" else entry.responder_id
+
+
+async def match_photo(session, actor, match_id, role):
+    user_id = await match_subject(session, actor, match_id, role)
     return await candidates.public_profile(
         session, user_id, f"/api/v1/matches/{match_id}/photo/{role}"
     )

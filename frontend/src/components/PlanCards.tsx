@@ -1,7 +1,8 @@
 import { ReputationBadges } from './ReputationBadges'
 import { PlaceCheckCaption } from './PlaceCheckCaption'
 import '../verification.css'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
+import { usePhotoVerificationPrompt } from '../state/photoVerificationPrompt'
 import { ArrowRight, CalendarDays, MapPin } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAppData } from '../state/context'
@@ -30,6 +31,13 @@ export function MatchActions({ pair }: { pair: PairMatch }) {
 }
 export function OwnPlanCard({ plan, onCancel, onChange, pendingCount = 0, matchId, history = false }: { plan: Plan; onCancel: (plan: Plan) => void; onChange?: () => void; pendingCount?: number; matchId?: string | null; history?: boolean }) {
   const { busy, publishPlan } = useAppData()
+  const askVerification = usePhotoVerificationPrompt(), publishing = useRef(false)
+  async function publish(trigger: HTMLElement) {
+    if (busy || publishing.current || !recordActions({ kind: 'plan', value: plan }).includes('publish')) return
+    publishing.current = true
+    try { if (await askVerification('publish', trigger) && await publishPlan(plan)) onChange?.() }
+    finally { publishing.current = false }
+  }
   const location = useLocation(), origin = { returnTo: location.pathname + location.search }
   const actions = recordActions({ kind: 'plan', value: plan })
   const label = plan.moderation?.status === 'rejected' || plan.moderation?.status === 'blocked' ? 'Скрыт модерацией' : plan.publicationStatus === 'cancelled' ? 'Отменён' : matchId ? 'Пара выбрана' : history && plan.publicationStatus === 'published' ? 'Время плана прошло' : plan.label
@@ -37,7 +45,7 @@ export function OwnPlanCard({ plan, onCancel, onChange, pendingCount = 0, matchI
     <div className="record-heading"><span className="plan-status">{plan.archived ? `Архив · ${label}` : label}</span>{(actions.includes('edit') || actions.includes('cancel')) && <RecordMenu>{actions.includes('edit') && <Link to={`/create?edit=${plan.id}`} state={origin}>Изменить</Link>}{actions.includes('cancel') && <button type="button" disabled={busy} onClick={() => onCancel(plan)}>Отменить план</button>}</RecordMenu>}<h2>{plan.title}</h2></div>
     <MeetingMeta value={plan} />
     {plan.archived && plan.own && <ArchiveResponseHistory planId={plan.id} />}
-    <div className="plan-actions">{pendingCount > 0 ? <Link className="button button-primary record-primary" to={`/plans?tab=incoming&plan=${plan.id}`} state={origin}>Посмотреть отклики ({pendingCount})<ActionArrow /></Link> : matchId ? <Link className="text-link" to={`/match/${matchId}`} state={origin}>Подробнее о встрече<ActionArrow /></Link> : actions.includes('publish') ? <button type="button" className="button button-primary record-primary" disabled={busy} onClick={async () => { if (await publishPlan(plan)) onChange?.() }}>Опубликовать<ActionArrow /></button> : plan.publicationStatus === 'draft' && actions.includes('edit') ? <Link className="button button-primary record-primary" to={`/create?edit=${plan.id}`} state={origin}>Посмотреть черновик<ActionArrow /></Link> : !plan.archived && <Link className="text-link" to={`/people/${plan.id}`} state={origin}>Посмотреть план<ActionArrow /></Link>}</div>
+    <div className="plan-actions">{pendingCount > 0 ? <Link className="button button-primary record-primary" to={`/plans?tab=incoming&plan=${plan.id}`} state={origin}>Посмотреть отклики ({pendingCount})<ActionArrow /></Link> : matchId ? <Link className="text-link" to={`/match/${matchId}`} state={origin}>Подробнее о встрече<ActionArrow /></Link> : actions.includes('publish') ? <button type="button" className="button button-primary record-primary" disabled={busy} onClick={event => void publish(event.currentTarget)}>Опубликовать<ActionArrow /></button> : plan.publicationStatus === 'draft' && actions.includes('edit') ? <Link className="button button-primary record-primary" to={`/create?edit=${plan.id}`} state={origin}>Посмотреть черновик<ActionArrow /></Link> : !plan.archived && <Link className="text-link" to={`/people/${plan.id}`} state={origin}>Посмотреть план<ActionArrow /></Link>}</div>
   </CardFrame>
 }
 function PendingResponseCard({ response, onChange }: { response: PlanResponse; onChange?: () => void }) {

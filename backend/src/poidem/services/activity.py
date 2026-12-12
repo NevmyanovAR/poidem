@@ -5,7 +5,7 @@ import json
 import uuid
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import case, func, literal, or_, select, tuple_, union_all
+from sqlalchemy import and_, case, func, literal, or_, select, tuple_, union_all
 
 from poidem.api.errors import AppError
 from poidem.db.models import ArchiveHidden, Match, Plan, PlanResponse
@@ -24,6 +24,46 @@ def selection(kind, identity, priority, stamp, descending=False):
         literal(priority).label("priority"),
         order.label("ordering"),
     ]
+
+
+async def own_plan_items(session, actor, page, at, is_archive):
+    if not page:
+        return []
+    # Сохраняем проверку get_plan и при переходе из архива владельца.
+    await plans.require_active(session, actor)
+    query = (
+        plans.joined_plans()
+        .add_columns(inbox.pending_for_plan(at), Match.id, ArchiveHidden.plan_id.is_not(None))
+        .outerjoin(Match, and_(Match.plan_id == Plan.id, Match.author_id == actor.user_id))
+        .outerjoin(
+            ArchiveHidden,
+            and_(ArchiveHidden.plan_id == Plan.id, ArchiveHidden.user_id == actor.user_id),
+        )
+        .where(Plan.author_id == actor.user_id, Plan.id.in_([row.plan_id for row in page]))
+    )
+    details = {row[0].id: row for row in await session.execute(query)}
+    permissions = await plans.action_permissions(
+        session, actor, [row[0] for row in details.values()]
+    )
+    items = []
+    for row in page:
+        if row.plan_id not in details:
+            raise AppError(404, "PLAN_NOT_FOUND", "Этот план не найден")
+        result = details[row.plan_id]
+        items.append(
+            ActivityItem(
+                key=f"plan:{row.plan_id}",
+                kind="plan",
+                plan_id=row.plan_id,
+                archived=is_archive,
+                hidden=result[5],
+                plan=plans.dto(result[:3], actor, permissions.get(row.plan_id, ())),
+                pending_response_count=result[3],
+                match_id=result[4],
+                history=row.priority == 3,
+            )
+        )
+    return items
 
 
 async def listing(
@@ -200,33 +240,29 @@ async def listing(
             ).limit(limit + 1)
         )
     ).all()
-    items = []
-    for row in rows[:limit]:
-        hidden = await session.get(ArchiveHidden, (actor.user_id, row.plan_id)) is not None
-        item = ActivityItem(
-            key=f"{row.kind}:{row.identity}",
-            kind=row.kind,
-            plan_id=row.plan_id,
-            archived=is_archive,
-            hidden=hidden,
-        )
-        if row.kind == "match":
-            entry = await connections.match_record(session, actor, row.identity)
-            item.match = await connections.match_dto(session, actor, entry)
-        elif row.kind == "plan":
-            item.plan = await plans.get_plan(session, actor, row.identity)
-            if view == "own":
-                item.pending_response_count = await session.scalar(
-                    select(inbox.pending_for_plan(at)).where(Plan.id == row.plan_id)
-                )
-                item.match_id = await session.scalar(
-                    select(Match.id).where(Match.plan_id == row.plan_id, membership)
-                )
-                item.history = row.priority == 3
-        else:
-            entry = await connections.response_record(session, actor, row.identity)
-            item.response = await connections.response_dto(session, actor, entry)
-        items.append(item)
+    page = rows[:limit]
+    if view == "own":
+        items = await own_plan_items(session, actor, page, at, is_archive)
+    else:
+        items = []
+        for row in page:
+            hidden = await session.get(ArchiveHidden, (actor.user_id, row.plan_id)) is not None
+            item = ActivityItem(
+                key=f"{row.kind}:{row.identity}",
+                kind=row.kind,
+                plan_id=row.plan_id,
+                archived=is_archive,
+                hidden=hidden,
+            )
+            if row.kind == "match":
+                entry = await connections.match_record(session, actor, row.identity)
+                item.match = await connections.match_dto(session, actor, entry)
+            elif row.kind == "plan":
+                item.plan = await plans.get_plan(session, actor, row.identity)
+            else:
+                entry = await connections.response_record(session, actor, row.identity)
+                item.response = await connections.response_dto(session, actor, entry)
+            items.append(item)
     next_cursor = None
     if len(rows) > limit:
         row = rows[limit - 1]

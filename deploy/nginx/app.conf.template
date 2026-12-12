@@ -64,6 +64,8 @@ server {
     location ~ ^/(uploads|media|backend|references|deploy|docs)(/|$) { return 404; }
     location /assets/ {
         try_files $uri =404;
+        gzip_static on;
+        gzip_vary on;
         expires 1y;
         # expires adds max-age without overriding inherited security headers.
     }

@@ -43,25 +43,27 @@ def require_enabled(settings):
         raise AppError(503, "PHOTO_VERIFICATION_UNAVAILABLE", "Подтверждение фото пока недоступно")
 
 
+def verified_expression(profile, photo):
+    return (
+        select(PhotoVerification.id)
+        .where(
+            PhotoVerification.user_id == profile.user_id,
+            PhotoVerification.photo_id == profile.photo_id,
+            PhotoVerification.photo_revision == profile.photo_revision,
+            PhotoVerification.photo_content_version == photo.content_version,
+            PhotoVerification.state == "approved",
+            PhotoVerification.consent_revoked_at.is_(None),
+        )
+        .correlate_except(PhotoVerification)
+        .exists()
+    )
+
+
 async def verified(session, profile, photo=None):
     if not profile:
         return False
     photo = photo or await session.get(Photo, profile.photo_id)
-    return bool(
-        photo
-        and await session.scalar(
-            select(PhotoVerification.id)
-            .where(
-                PhotoVerification.user_id == profile.user_id,
-                PhotoVerification.photo_id == profile.photo_id,
-                PhotoVerification.photo_revision == profile.photo_revision,
-                PhotoVerification.photo_content_version == photo.content_version,
-                PhotoVerification.state == "approved",
-                PhotoVerification.consent_revoked_at.is_(None),
-            )
-            .limit(1)
-        )
-    )
+    return bool(photo and await session.scalar(select(verified_expression(profile, photo))))
 
 
 async def clear_materials(session, entry):

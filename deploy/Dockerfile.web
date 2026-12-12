@@ -8,7 +8,8 @@ COPY public ./public
 # Only public build arguments; .env, backend, tests and references never enter context.
 ARG VITE_TELEGRAM_BOT_USERNAME=ShallWeGoo_bot
 ENV VITE_API_BASE_URL=/api/v1 NODE_OPTIONS=--max-old-space-size=1024
-RUN npm run build
+RUN npm run build \
+    && find dist/assets -type f \( -name '*.js' -o -name '*.css' \) -exec gzip -6 -k {} +
 
 FROM nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
 COPY --from=build /build/frontend/dist /usr/share/nginx/html

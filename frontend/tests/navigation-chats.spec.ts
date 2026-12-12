@@ -1,6 +1,59 @@
 import { expect, test } from '@playwright/test'
 import { author, responder, matchId, planId, scenario, launch } from './connectionScenario'
 
+test('home loads navigation without account histories and catalogue loads on entry', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', request => requests.push(new URL(request.url()).pathname))
+  const mock = scenario()
+  await mock.install(page, responder)
+  const navigation = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/me/navigation')
+  await launch(page, '/home')
+  await navigation
+  await expect(page.locator('.greeting')).toContainText('Тестовый участник')
+  const lists = ['/api/v1/plans', '/api/v1/me/plans', '/api/v1/me/quotas', '/api/v1/me/responses', '/api/v1/me/matches']
+  expect(requests.filter(path => lists.includes(path))).toEqual([])
+  await page.getByRole('link', { name: 'Найти свой план' }).click()
+  await expect(page.locator('.plan-card')).toBeVisible()
+  expect(requests.filter(path => lists.includes(path))).toEqual(['/api/v1/plans'])
+})
+
+test('late catalogue pages stay with their account and foreground reloads the current one', async ({ page }) => {
+  const first = scenario()
+  await first.install(page, responder)
+  await launch(page, '/home')
+  await expect(page.locator('.greeting')).toContainText('Тестовый участник')
+  const catalogue = /\/api\/v1\/plans\?/
+  const cursors: string[] = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/v1/plans' && url.searchParams.has('cursor')) cursors.push(url.searchParams.get('cursor')!)
+  })
+  let release!: () => void
+  const delayed = new Promise<void>(resolve => { release = resolve })
+  await page.route(catalogue, async route => {
+    await delayed
+    await route.fulfill({ json: { items: [{ ...first.plan(responder), title: 'План первого аккаунта' }], next_cursor: 'old-page' } })
+  }, { times: 1 })
+  const started = page.waitForRequest(catalogue)
+  await page.getByRole('link', { name: 'Найти свой план' }).click()
+  await started
+  const second = scenario({ matched: true })
+  await second.install(page, '00000000-0000-4000-8000-000000000303')
+  await page.evaluate(() => {
+    history.replaceState(history.state, '', '#tgWebAppData=second-synthetic-launch')
+    window.dispatchEvent(new Event('poidem:telegram-ready'))
+  })
+  await expect(page.getByRole('heading', { name: 'Пока нет опубликованных планов' })).toBeVisible()
+  const late = page.waitForResponse(r => catalogue.test(r.url()) && r.request().headers()['x-account-context'] === responder)
+  release()
+  await (await late).finished()
+  second.state.matched = false
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator('.plan-card')).toContainText('Тестовый вечер в галерее')
+  await expect(page.getByText('План первого аккаунта')).toHaveCount(0)
+  expect(cursors).toEqual([])
+})
+
 test('five sections and one safe-area floating create action on each main screen', async ({ page }, info) => {
   test.setTimeout(180000)
   const mock = scenario()
